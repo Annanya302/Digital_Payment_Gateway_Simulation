@@ -53,6 +53,16 @@ export default function AdminTransactionsPage() {
     loadAdminTransactions();
   }, [user, statusFilter, page]);
 
+  // Auto-poll admin monitor while any payment is stuck in PENDING
+  const hasPendingPayment = payments.some((p) => p.status === 'PENDING');
+  useEffect(() => {
+    if (!hasPendingPayment) return;
+    const timer = setInterval(() => {
+      void loadAdminTransactions();
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [hasPendingPayment]);
+
   const loadAdminTransactions = async () => {
     setIsLoading(true);
     try {
@@ -360,14 +370,17 @@ export default function AdminTransactionsPage() {
                   <span>11-Stage Transaction Pipeline Trace</span>
                 </div>
                 <div className="max-h-56 overflow-y-auto space-y-1.5 pr-1">
-                  {selectedPayment.pipeline_stages.map((st: any) => {
+                  {selectedPayment.pipeline_stages.map((st: any, idx: number) => {
                     const isSuccess = st.status === 'SUCCESS';
                     const isFailed = st.status === 'FAILED';
                     const isPending = st.status === 'PENDING';
+                    const stageNum = st.stageNumber ?? st.stage ?? idx + 1;
+                    const stageTitle = st.stageName ?? st.name ?? `Stage ${stageNum}`;
+                    const stageDetail = st.detail ?? st.details ?? '';
 
                     return (
                       <div
-                        key={st.stage}
+                        key={stageNum}
                         className={`p-2.5 rounded-xl border text-[11px] flex items-center justify-between ${
                           isSuccess
                             ? 'bg-emerald-50/40 border-emerald-100'
@@ -385,14 +398,16 @@ export default function AdminTransactionsPage() {
                                 ? 'bg-emerald-600 text-white'
                                 : isFailed
                                 ? 'bg-rose-600 text-white'
+                                : isPending
+                                ? 'bg-amber-500 text-white'
                                 : 'bg-slate-300 text-slate-700'
                             }`}
                           >
-                            {st.stage}
+                            {stageNum}
                           </span>
                           <div>
-                            <span className="font-bold text-slate-800">{st.name}</span>
-                            <p className="text-[10px] text-slate-500 font-mono">{st.details}</p>
+                            <span className="font-bold text-slate-800">{stageTitle}</span>
+                            <p className="text-[10px] text-slate-500 font-mono">{stageDetail}</p>
                           </div>
                         </div>
                         <span

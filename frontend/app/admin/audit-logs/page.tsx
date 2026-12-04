@@ -75,6 +75,8 @@ export default function AdminAuditLogsPage() {
     { label: 'Registrations', value: 'AUTH_REGISTER' },
     { label: 'Payments Initiated', value: 'PAYMENT_INITIATED' },
     { label: 'Payments Completed', value: 'PAYMENT_COMPLETED' },
+    { label: 'Stuck (Pending)', value: 'PAYMENT_STUCK_PENDING' },
+    { label: 'Auto-Rolled Back', value: 'PAYMENT_AUTO_ROLLED_BACK' },
     { label: 'Payments Failed', value: 'PAYMENT_FAILED' },
     { label: 'Reversals', value: 'PAYMENT_REVERSED' },
     { label: 'Bank Switch Status', value: 'BANK_HEALTH_TOGGLED' },
