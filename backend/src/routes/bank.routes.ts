@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { bankController } from '../controllers/bank.controller.js';
 import { authenticate } from '../middleware/auth.middleware.js';
-import { requireAdmin } from '../middleware/role.middleware.js';
+import { requireAdmin, requireCustomerOrAdmin } from '../middleware/role.middleware.js';
 
 const router = Router();
 
@@ -9,11 +9,11 @@ const router = Router();
 router.get('/', bankController.getBanks);
 
 // Authenticated customer endpoints
-router.get('/accounts', authenticate, bankController.getUserAccounts);
-router.post('/accounts', authenticate, bankController.linkAccount);
-router.patch('/accounts/:id/primary', authenticate, bankController.setPrimary);
-router.post('/accounts/:id/topup', authenticate, bankController.topUpAccount);
-router.post('/accounts/:id/check-balance', authenticate, bankController.checkBalance.bind(bankController));
+router.get('/accounts', authenticate, requireCustomerOrAdmin, bankController.getUserAccounts);
+router.post('/accounts', authenticate, requireCustomerOrAdmin, bankController.linkAccount);
+router.patch('/accounts/:id/primary', authenticate, requireCustomerOrAdmin, bankController.setPrimary);
+router.post('/accounts/:id/topup', authenticate, requireCustomerOrAdmin, bankController.topUpAccount);
+router.post('/accounts/:id/check-balance', authenticate, requireCustomerOrAdmin, bankController.checkBalance.bind(bankController));
 
 // Admin-only: Toggle bank switch health status
 router.patch('/:code/health', authenticate, requireAdmin, bankController.updateHealth);
