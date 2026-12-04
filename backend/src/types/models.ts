@@ -1,4 +1,4 @@
-export type UserRole = 'customer' | 'admin';
+export type UserRole = 'customer' | 'merchant' | 'admin';
 export type UserStatus = 'active' | 'inactive' | 'suspended';
 
 export interface User {
@@ -9,6 +9,7 @@ export interface User {
   password_hash: string;
   pin_hash: string;
   role: UserRole;
+  merchant_id?: string;
   status: UserStatus;
   created_at: string;
   updated_at: string;
@@ -64,13 +65,14 @@ export interface Merchant {
   upi_id: string;
   category: string;
   bank_code?: BankCode;
+  balance: number;
   status: 'active' | 'inactive';
   created_at: string;
 }
 
 export type PaymentMode = 'WALLET' | 'UPI' | 'CARD' | 'NET_BANKING';
 export type PaymentStatus = 'PENDING' | 'SUCCESS' | 'FAILED' | 'REVERSED';
-export type SimulatorOutcome = 'APPROVED' | 'DECLINED' | 'TIMEOUT' | 'BANK_UNAVAILABLE';
+export type SimulatorOutcome = 'APPROVED' | 'DECLINED' | 'TIMEOUT' | 'BANK_UNAVAILABLE' | 'STUCK_ROLLBACK';
 
 export interface PipelineStage {
   stageNumber: number;
@@ -98,6 +100,8 @@ export interface Payment {
   pipeline_stages?: PipelineStage[];
   reversal_status?: 'NONE' | 'INITIATED' | 'REVERSED';
   reversal_reason?: string | null;
+  rollback_eta_ms?: number | null;
+  rollback_at?: string | null;
   created_at: string;
   updated_at?: string;
 }
@@ -123,17 +127,24 @@ export interface Refund {
   refund_id: string;
   original_payment_id: string;
   user_id: string;
+  approver_user_id: string;
+  merchant_id?: string;
   amount: number;
+  payment_mode?: PaymentMode;
   status: RefundStatus;
   reason: string;
   reference_id: string;
   failure_reason?: string | null;
+  response_reason?: string | null;
+  resolved_at?: string;
   created_at: string;
 }
 
 export type NotificationType =
   | 'PAYMENT_SUCCESS'
   | 'PAYMENT_FAILED'
+  | 'PAYMENT_PENDING'
+  | 'PAYMENT_AUTO_ROLLED_BACK'
   | 'PAYMENT_RECEIVED'
   | 'REFUND_REQUESTED'
   | 'REFUND_SUCCESS'
@@ -161,6 +172,8 @@ export type AuditEventType =
   | 'PAYMENT_INITIATED'
   | 'PAYMENT_COMPLETED'
   | 'PAYMENT_FAILED'
+  | 'PAYMENT_STUCK_PENDING'
+  | 'PAYMENT_AUTO_ROLLED_BACK'
   | 'PAYMENT_REVERSED'
   | 'RECONCILIATION_RUN'
   | 'BANK_HEALTH_TOGGLED'

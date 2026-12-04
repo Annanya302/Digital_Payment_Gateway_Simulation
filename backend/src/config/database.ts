@@ -70,9 +70,74 @@ export const INITIAL_USERS: User[] = [
     created_at: new Date('2026-01-02T00:00:00.000Z').toISOString(),
     updated_at: new Date('2026-01-02T00:00:00.000Z').toISOString(),
   },
+  {
+    user_id: '00000000-0000-0000-0000-000000000005',
+    name: 'Amazon India Merchant',
+    email: 'amazon.merchant@example.com',
+    mobile: '+919876543214',
+    password_hash: '$2b$10$/yfPfVO3JbWBVbw8lj.p0.o/VMvM4Mb9emBAkjme3qw1vrBi/P2xC',
+    pin_hash: '$2b$10$pgYwrwN1uaKa7UP1dmnnEuuzUaUMf1ZxAm57QhrHpOhC2nWGl.el.',
+    role: 'merchant',
+    merchant_id: '20000000-0000-0000-0000-000000000001',
+    status: 'active',
+    created_at: new Date('2026-01-02T00:00:00.000Z').toISOString(),
+    updated_at: new Date('2026-01-02T00:00:00.000Z').toISOString(),
+  },
+  {
+    user_id: '00000000-0000-0000-0000-000000000006',
+    name: 'Swiggy Foods Merchant',
+    email: 'swiggy.merchant@example.com',
+    mobile: '+919876543215',
+    password_hash: '$2b$10$/yfPfVO3JbWBVbw8lj.p0.o/VMvM4Mb9emBAkjme3qw1vrBi/P2xC',
+    pin_hash: '$2b$10$pgYwrwN1uaKa7UP1dmnnEuuzUaUMf1ZxAm57QhrHpOhC2nWGl.el.',
+    role: 'merchant',
+    merchant_id: '20000000-0000-0000-0000-000000000002',
+    status: 'active',
+    created_at: new Date('2026-01-02T00:00:00.000Z').toISOString(),
+    updated_at: new Date('2026-01-02T00:00:00.000Z').toISOString(),
+  },
+  {
+    user_id: '00000000-0000-0000-0000-000000000007',
+    name: 'Flipkart Shopping Merchant',
+    email: 'flipkart.merchant@example.com',
+    mobile: '+919876543216',
+    password_hash: '$2b$10$/yfPfVO3JbWBVbw8lj.p0.o/VMvM4Mb9emBAkjme3qw1vrBi/P2xC',
+    pin_hash: '$2b$10$pgYwrwN1uaKa7UP1dmnnEuuzUaUMf1ZxAm57QhrHpOhC2nWGl.el.',
+    role: 'merchant',
+    merchant_id: '20000000-0000-0000-0000-000000000003',
+    status: 'active',
+    created_at: new Date('2026-01-02T00:00:00.000Z').toISOString(),
+    updated_at: new Date('2026-01-02T00:00:00.000Z').toISOString(),
+  },
+  {
+    user_id: '00000000-0000-0000-0000-000000000008',
+    name: 'Netflix Entertainment Merchant',
+    email: 'netflix.merchant@example.com',
+    mobile: '+919876543217',
+    password_hash: '$2b$10$/yfPfVO3JbWBVbw8lj.p0.o/VMvM4Mb9emBAkjme3qw1vrBi/P2xC',
+    pin_hash: '$2b$10$pgYwrwN1uaKa7UP1dmnnEuuzUaUMf1ZxAm57QhrHpOhC2nWGl.el.',
+    role: 'merchant',
+    merchant_id: '20000000-0000-0000-0000-000000000004',
+    status: 'active',
+    created_at: new Date('2026-01-02T00:00:00.000Z').toISOString(),
+    updated_at: new Date('2026-01-02T00:00:00.000Z').toISOString(),
+  },
+  {
+    user_id: '00000000-0000-0000-0000-000000000009',
+    name: 'Uber India Merchant',
+    email: 'uber.merchant@example.com',
+    mobile: '+919876543218',
+    password_hash: '$2b$10$/yfPfVO3JbWBVbw8lj.p0.o/VMvM4Mb9emBAkjme3qw1vrBi/P2xC',
+    pin_hash: '$2b$10$pgYwrwN1uaKa7UP1dmnnEuuzUaUMf1ZxAm57QhrHpOhC2nWGl.el.',
+    role: 'merchant',
+    merchant_id: '20000000-0000-0000-0000-000000000005',
+    status: 'active',
+    created_at: new Date('2026-01-02T00:00:00.000Z').toISOString(),
+    updated_at: new Date('2026-01-02T00:00:00.000Z').toISOString(),
+  },
 ];
 
-// NOTE: Admin has NO WALLET per specification (Monitoring-only)
+// Only customer users have personal wallets; merchant and admin accounts do not.
 export const INITIAL_WALLETS: Wallet[] = [
   {
     wallet_id: '10000000-0000-0000-0000-000000000002',
@@ -214,6 +279,7 @@ export const INITIAL_MERCHANTS: Merchant[] = [
     upi_id: 'amazonpay@upi',
     category: 'E-Commerce',
     bank_code: 'HDFC',
+    balance: 0,
     status: 'active',
     created_at: new Date('2026-01-01T00:00:00.000Z').toISOString(),
   },
@@ -223,6 +289,7 @@ export const INITIAL_MERCHANTS: Merchant[] = [
     upi_id: 'swiggy@upi',
     category: 'Food & Dining',
     bank_code: 'ICICI',
+    balance: 0,
     status: 'active',
     created_at: new Date('2026-01-01T00:00:00.000Z').toISOString(),
   },
@@ -232,6 +299,7 @@ export const INITIAL_MERCHANTS: Merchant[] = [
     upi_id: 'flipkart@upi',
     category: 'E-Commerce',
     bank_code: 'AXIS',
+    balance: 0,
     status: 'active',
     created_at: new Date('2026-01-01T00:00:00.000Z').toISOString(),
   },
@@ -241,6 +309,7 @@ export const INITIAL_MERCHANTS: Merchant[] = [
     upi_id: 'netflix@upi',
     category: 'Entertainment',
     bank_code: 'SBI',
+    balance: 0,
     status: 'active',
     created_at: new Date('2026-01-01T00:00:00.000Z').toISOString(),
   },
@@ -250,6 +319,7 @@ export const INITIAL_MERCHANTS: Merchant[] = [
     upi_id: 'uber@upi',
     category: 'Travel & Transit',
     bank_code: 'PNB',
+    balance: 0,
     status: 'active',
     created_at: new Date('2026-01-01T00:00:00.000Z').toISOString(),
   },
@@ -334,6 +404,12 @@ class MemoryDatabase {
 
   findUserByEmailOrMobile(identifier: string): User | undefined {
     return this.findUserByEmail(identifier) || this.findUserByMobile(identifier);
+  }
+
+  findUserByMerchantId(merchantId: string): User | undefined {
+    return Array.from(this.users.values()).find(
+      (user) => user.role === 'merchant' && user.merchant_id === merchantId
+    );
   }
 
   createUser(user: User): User {
@@ -454,6 +530,15 @@ class MemoryDatabase {
     );
   }
 
+  updateMerchantBalance(merchantId: string, delta: number): Merchant {
+    const merchant = this.merchants.get(merchantId);
+    if (!merchant) throw new Error('Merchant not found');
+    const newBalance = Math.round((merchant.balance + delta) * 100) / 100;
+    if (newBalance < 0) throw new Error('Insufficient merchant balance');
+    merchant.balance = newBalance;
+    return merchant;
+  }
+
   // --- Payments ---
   findPaymentById(paymentId: string): Payment | undefined {
     return this.payments.get(paymentId);
@@ -496,6 +581,18 @@ class MemoryDatabase {
     return this.transactions.get(txnId);
   }
 
+  getTransactionsByPaymentId(paymentId: string): Transaction[] {
+    return Array.from(this.transactions.values()).filter((t) => t.payment_id === paymentId);
+  }
+
+  updateTransaction(txnId: string, updates: Partial<Transaction>): Transaction {
+    const existing = this.transactions.get(txnId);
+    if (!existing) throw new Error('Transaction not found');
+    const updated = { ...existing, ...updates };
+    this.transactions.set(txnId, updated);
+    return updated;
+  }
+
   getTransactionsByUserId(userId: string): Transaction[] {
     return Array.from(this.transactions.values())
       .filter((t) => t.user_id === userId)
@@ -518,6 +615,14 @@ class MemoryDatabase {
     return this.refunds.get(refundId);
   }
 
+  updateRefund(refundId: string, updates: Partial<Refund>): Refund {
+    const existing = this.refunds.get(refundId);
+    if (!existing) throw new Error('Refund not found');
+    const updated = { ...existing, ...updates };
+    this.refunds.set(refundId, updated);
+    return updated;
+  }
+
   getRefundsByOriginalPaymentId(paymentId: string): Refund[] {
     return Array.from(this.refunds.values()).filter(
       (r) => r.original_payment_id === paymentId
@@ -527,6 +632,12 @@ class MemoryDatabase {
   getRefundsByUserId(userId: string): Refund[] {
     return Array.from(this.refunds.values())
       .filter((r) => r.user_id === userId)
+      .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+  }
+
+  getPendingRefundsByApproverUserId(userId: string): Refund[] {
+    return Array.from(this.refunds.values())
+      .filter((refund) => refund.approver_user_id === userId && refund.status === 'PENDING')
       .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
   }
 
