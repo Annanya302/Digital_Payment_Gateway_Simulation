@@ -128,7 +128,7 @@ export class AuthService {
       name: user.name,
     });
 
-    // Admin has NO wallet and NO personal bank account
+    // Merchant and admin accounts do not have customer wallets or bank accounts.
     const wallet = user.role === 'customer' ? db.getWalletByUserId(user.user_id) : undefined;
     const bankAccount = user.role === 'customer' ? db.getPrimaryBankAccount(user.user_id) : undefined;
     const { password_hash: _, pin_hash: __, ...safeUser } = user;
