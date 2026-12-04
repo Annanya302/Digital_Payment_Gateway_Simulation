@@ -21,6 +21,7 @@ Base URL: `http://localhost:5000/api`
     "pin": "1234"
   }
   ```
+  The response creates a `PENDING` request and does not move funds. Pending amounts reserve the refundable balance until the recipient approves or declines.
 - **Response (201 Created):**
   ```json
   {
@@ -195,6 +196,24 @@ Base URL: `http://localhost:5000/api`
 - **Method:** `GET`
 - **Route:** `/refunds`
 - **Headers:** `Authorization: Bearer <token>`
+
+### 5.3 Recipient Refund Inbox
+- **Method:** `GET`
+- **Route:** `/refunds/inbox`
+- **Headers:** `Authorization: Bearer <token>`
+- **Access:** The recipient of a P2P payment or the authenticated owner of the merchant account.
+
+### 5.4 Approve or Decline a Request
+- **Method:** `POST`
+- **Routes:** `/refunds/:id/approve` or `/refunds/:id/reject`
+- **Headers:** `Authorization: Bearer <token>`
+- **Body (optional):**
+  ```json
+  {
+    "reason": "Order returned"
+  }
+  ```
+- Only the payment recipient can decide. Approval transfers the refund from the recipient's wallet, bank account, or merchant balance to the payer's original source; declining does not move funds and releases the reserved amount.
 
 ---
 
