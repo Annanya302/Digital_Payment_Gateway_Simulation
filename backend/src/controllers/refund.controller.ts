@@ -15,7 +15,54 @@ export class RefundController {
 
       res.status(201).json({
         success: true,
-        message: 'Refund request processed successfully',
+        message: 'Refund request sent to the recipient for approval',
+        data: result,
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public async getRefundInbox(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const refunds = await refundService.getRefundInbox(req.user!.userId);
+      res.status(200).json({ success: true, data: refunds });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public async approveRefund(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { reason } = req.body;
+      const result = await refundService.respondToRefund(
+        req.params.id as string,
+        req.user!.userId,
+        'APPROVED',
+        reason
+      );
+      res.status(200).json({
+        success: true,
+        message: 'Refund approved and returned to the original payment source',
+        data: result,
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public async rejectRefund(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { reason } = req.body;
+      const result = await refundService.respondToRefund(
+        req.params.id as string,
+        req.user!.userId,
+        'REJECTED',
+        reason
+      );
+      res.status(200).json({
+        success: true,
+        message: 'Refund request declined',
         data: result,
       });
     } catch (error) {
