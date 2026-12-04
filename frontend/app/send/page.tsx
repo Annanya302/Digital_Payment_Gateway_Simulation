@@ -2,22 +2,23 @@
 
 import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 import {
-  SendHorizontal,
   Wallet,
   Smartphone,
   CreditCard,
-  UserCheck,
+  Building2,
   AlertCircle,
   ArrowRight,
-  ShieldCheck,
+  FlaskConical,
 } from 'lucide-react';
 import { useAuth } from '../../lib/auth-context';
-import { api } from '../../lib/api';
-import { PaymentMode, SimulatorOutcome, PaymentReceipt } from '../../lib/types';
-import SimulatorControls from '../../components/SimulatorControls';
+import { api, PaymentSimulationError } from '../../lib/api';
+import { PaymentMode, PaymentReceipt } from '../../lib/types';
+import SimulatorControls, { SimulatorConfig } from '../../components/SimulatorControls';
 import PinModal from '../../components/PinModal';
 import ReceiptModal from '../../components/ReceiptModal';
+import LivePaymentExecutionModal from '../../components/LivePaymentExecutionModal';
 
 export default function SendMoneyPage() {
   const { user, wallet, refreshProfile } = useAuth();
@@ -26,7 +27,9 @@ export default function SendMoneyPage() {
   const [receiverIdentifier, setReceiverIdentifier] = useState('priya@example.com');
   const [amount, setAmount] = useState('1500');
   const [paymentMode, setPaymentMode] = useState<PaymentMode>('WALLET');
-  const [simulatedOutcome, setSimulatedOutcome] = useState<SimulatorOutcome | 'AUTO'>('AUTO');
+  const [simConfig, setSimConfig] = useState<SimulatorConfig>({
+    selection: 'APPROVED',
+  });
 
   // Card details if mode === 'CARD'
   const [cardNumber, setCardNumber] = useState('4111 2222 3333 4444');
@@ -39,6 +42,8 @@ export default function SendMoneyPage() {
   const [pinError, setPinError] = useState<string | null>(null);
   const [pageError, setPageError] = useState<string | null>(null);
 
+  const [isLiveModalOpen, setIsLiveModalOpen] = useState(false);
+  const [liveError, setLiveError] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<PaymentReceipt | null>(null);
   const [isReceiptOpen, setIsReceiptOpen] = useState(false);
 
@@ -76,6 +81,7 @@ export default function SendMoneyPage() {
   const handlePinSubmit = async (pin: string) => {
     setIsAuthorizing(true);
     setPinError(null);
+    setLiveError(null);
 
     try {
       const payload: any = {
@@ -83,7 +89,7 @@ export default function SendMoneyPage() {
         amount: parseFloat(amount),
         paymentMode,
         pin,
-        simulatedOutcome: simulatedOutcome === 'AUTO' ? undefined : simulatedOutcome,
+        simulatedOutcome: simConfig.selection,
       };
 
       if (paymentMode === 'CARD') {
@@ -94,17 +100,23 @@ export default function SendMoneyPage() {
         };
       }
 
-      const receiptData = await api.sendMoney(payload);
+      setReceipt(null);
       setIsPinModalOpen(false);
+      setIsLiveModalOpen(true);
+
+      const receiptData = await api.sendMoney(payload);
       setReceipt(receiptData);
-      setIsReceiptOpen(true);
       await refreshProfile();
     } catch (err: any) {
-      if (err.message && err.message.toLowerCase().includes('pin')) {
+      if (err instanceof PaymentSimulationError && err.receipt) {
+        setReceipt(err.receipt);
+        await refreshProfile();
+      } else if (err.message && err.message.toLowerCase().includes('pin')) {
+        setIsLiveModalOpen(false);
+        setIsPinModalOpen(true);
         setPinError(err.message);
       } else {
-        setIsPinModalOpen(false);
-        setPageError(err.message || 'Payment failed');
+        setLiveError(err.message || 'Payment failed');
       }
     } finally {
       setIsAuthorizing(false);
@@ -112,18 +124,27 @@ export default function SendMoneyPage() {
   };
 
   return (
-    <div className="max-w-2xl mx-auto space-y-6">
-      <div>
-        <h1 className="text-2xl font-black text-slate-900 tracking-tight">Send Money (P2P)</h1>
-        <p className="text-xs text-slate-500 mt-1">
-          Initiate a simulated transfer to any registered user using Wallet, UPI, or Card
-        </p>
+    <div className="max-w-3xl mx-auto space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-black text-slate-900 tracking-tight">Send Money (P2P)</h1>
+          <p className="text-xs text-slate-500 mt-1">
+            Send a payment or simulate a bank timeout.
+          </p>
+        </div>
+        <Link
+          href="/simulator"
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-xl text-xs font-bold transition-colors self-start"
+        >
+          <FlaskConical className="w-3.5 h-3.5" />
+          <span>Open Simulation Lab</span>
+        </Link>
       </div>
 
-      {/* Simulator Test Controller */}
+      {/* Payment result */}
       <SimulatorControls
-        selectedOutcome={simulatedOutcome}
-        onChange={(outcome) => setSimulatedOutcome(outcome)}
+        config={simConfig}
+        onChange={setSimConfig}
       />
 
       {pageError && (
@@ -210,14 +231,15 @@ export default function SendMoneyPage() {
             <label className="block text-xs font-bold text-slate-700 mb-2">
               Select Payment Method
             </label>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <button
                 type="button"
                 onClick={() => setPaymentMode('WALLET')}
-                className={`p-3.5 rounded-2xl border text-left flex flex-col justify-between transition-all ${paymentMode === 'WALLET'
-                  ? 'border-indigo-600 bg-indigo-50/50 shadow-sm'
-                  : 'border-slate-200 hover:bg-slate-50'
-                  }`}
+                className={`p-3.5 rounded-2xl border text-left flex flex-col justify-between transition-all ${
+                  paymentMode === 'WALLET'
+                    ? 'border-indigo-600 bg-indigo-50/50 shadow-sm'
+                    : 'border-slate-200 hover:bg-slate-50'
+                }`}
               >
                 <div className="flex items-center justify-between mb-2">
                   <Wallet className={`w-5 h-5 ${paymentMode === 'WALLET' ? 'text-indigo-600' : 'text-slate-400'}`} />
@@ -226,18 +248,19 @@ export default function SendMoneyPage() {
                   </span>
                 </div>
                 <div>
-                  <p className="font-bold text-xs text-slate-900">ApexPay Wallet</p>
-                  <p className="text-[11px] text-slate-500">₹{(wallet?.balance ?? 0).toFixed(2)} available</p>
+                  <p className="font-bold text-xs text-slate-900">Wallet</p>
+                  <p className="text-[11px] text-slate-500">₹{(wallet?.balance ?? 0).toFixed(2)}</p>
                 </div>
               </button>
 
               <button
                 type="button"
                 onClick={() => setPaymentMode('UPI')}
-                className={`p-3.5 rounded-2xl border text-left flex flex-col justify-between transition-all ${paymentMode === 'UPI'
-                  ? 'border-indigo-600 bg-indigo-50/50 shadow-sm'
-                  : 'border-slate-200 hover:bg-slate-50'
-                  }`}
+                className={`p-3.5 rounded-2xl border text-left flex flex-col justify-between transition-all ${
+                  paymentMode === 'UPI'
+                    ? 'border-indigo-600 bg-indigo-50/50 shadow-sm'
+                    : 'border-slate-200 hover:bg-slate-50'
+                }`}
               >
                 <div className="flex items-center justify-between mb-2">
                   <Smartphone className={`w-5 h-5 ${paymentMode === 'UPI' ? 'text-indigo-600' : 'text-slate-400'}`} />
@@ -247,27 +270,49 @@ export default function SendMoneyPage() {
                 </div>
                 <div>
                   <p className="font-bold text-xs text-slate-900">Simulated UPI</p>
-                  <p className="text-[11px] text-slate-500">NPCI Simulator Rail</p>
+                  <p className="text-[11px] text-slate-500">NPCI Rail</p>
                 </div>
               </button>
 
               <button
                 type="button"
                 onClick={() => setPaymentMode('CARD')}
-                className={`p-3.5 rounded-2xl border text-left flex flex-col justify-between transition-all ${paymentMode === 'CARD'
-                  ? 'border-indigo-600 bg-indigo-50/50 shadow-sm'
-                  : 'border-slate-200 hover:bg-slate-50'
-                  }`}
+                className={`p-3.5 rounded-2xl border text-left flex flex-col justify-between transition-all ${
+                  paymentMode === 'CARD'
+                    ? 'border-indigo-600 bg-indigo-50/50 shadow-sm'
+                    : 'border-slate-200 hover:bg-slate-50'
+                }`}
               >
                 <div className="flex items-center justify-between mb-2">
                   <CreditCard className={`w-5 h-5 ${paymentMode === 'CARD' ? 'text-indigo-600' : 'text-slate-400'}`} />
                   <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-white text-slate-700 border border-slate-200">
-                    Debit/Credit
+                    Card
                   </span>
                 </div>
                 <div>
                   <p className="font-bold text-xs text-slate-900">Simulated Card</p>
-                  <p className="text-[11px] text-slate-500">Visa / RuPay Rail</p>
+                  <p className="text-[11px] text-slate-500">Visa / RuPay</p>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setPaymentMode('NET_BANKING')}
+                className={`p-3.5 rounded-2xl border text-left flex flex-col justify-between transition-all ${
+                  paymentMode === 'NET_BANKING'
+                    ? 'border-indigo-600 bg-indigo-50/50 shadow-sm'
+                    : 'border-slate-200 hover:bg-slate-50'
+                }`}
+              >
+                <div className="flex items-center justify-between mb-2">
+                  <Building2 className={`w-5 h-5 ${paymentMode === 'NET_BANKING' ? 'text-indigo-600' : 'text-slate-400'}`} />
+                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-white text-slate-700 border border-slate-200">
+                    IMPS/NEFT
+                  </span>
+                </div>
+                <div>
+                  <p className="font-bold text-xs text-slate-900">Net Banking</p>
+                  <p className="text-[11px] text-slate-500">Core Bank</p>
                 </div>
               </button>
             </div>
@@ -276,7 +321,9 @@ export default function SendMoneyPage() {
           {/* Card Mock Inputs if CARD mode */}
           {paymentMode === 'CARD' && (
             <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl space-y-3">
-              <p className="text-xs font-bold text-slate-700">Test Card Details (Sandbox)</p>
+              <div className="flex items-center justify-between">
+                <p className="text-xs font-bold text-slate-700">Test card details</p>
+              </div>
               <div>
                 <input
                   type="text"
@@ -327,6 +374,24 @@ export default function SendMoneyPage() {
         recipientName={receiverIdentifier}
         isLoading={isAuthorizing}
         error={pinError}
+      />
+
+      {/* Real-Time Payment Execution */}
+      <LivePaymentExecutionModal
+        isOpen={isLiveModalOpen}
+        isSubmitting={isAuthorizing}
+        receipt={receipt}
+        errorMessage={liveError}
+        amount={parseFloat(amount) || 0}
+        paymentMode={paymentMode}
+        recipient={receiverIdentifier}
+        onReceiptUpdated={(updated) => setReceipt(updated)}
+        onViewOfficialReceipt={(rec) => {
+          setIsLiveModalOpen(false);
+          setReceipt(rec);
+          setIsReceiptOpen(true);
+        }}
+        onClose={() => setIsLiveModalOpen(false)}
       />
 
       {/* Printable Receipt Modal */}

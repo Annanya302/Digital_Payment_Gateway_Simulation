@@ -7,7 +7,10 @@ export const sendMoneySchema = z.object({
   pin: z.string().length(4, 'PIN must be exactly 4 digits').regex(/^\d{4}$/, 'PIN must only contain digits'),
   senderBankCode: z.enum(['SBI', 'HDFC', 'ICICI', 'AXIS', 'PNB']).optional(),
   idempotencyKey: z.string().optional(),
-  simulatedOutcome: z.enum(['APPROVED', 'DECLINED', 'TIMEOUT', 'BANK_UNAVAILABLE']).optional(),
+  simulatedOutcome: z.enum(['APPROVED', 'DECLINED', 'TIMEOUT', 'BANK_UNAVAILABLE', 'STUCK_ROLLBACK']).optional(),
+  rollbackDelayMs: z.number().int().min(200).max(30000).optional(),
+  simulateDelayMs: z.number().int().min(0).max(10000).optional(),
+  chaosMode: z.boolean().optional(),
   cardDetails: z
     .object({
       cardNumber: z.string().optional(),
@@ -24,7 +27,10 @@ export const payMerchantSchema = z.object({
   pin: z.string().length(4, 'PIN must be exactly 4 digits').regex(/^\d{4}$/, 'PIN must only contain digits'),
   senderBankCode: z.enum(['SBI', 'HDFC', 'ICICI', 'AXIS', 'PNB']).optional(),
   idempotencyKey: z.string().optional(),
-  simulatedOutcome: z.enum(['APPROVED', 'DECLINED', 'TIMEOUT', 'BANK_UNAVAILABLE']).optional(),
+  simulatedOutcome: z.enum(['APPROVED', 'DECLINED', 'TIMEOUT', 'BANK_UNAVAILABLE', 'STUCK_ROLLBACK']).optional(),
+  rollbackDelayMs: z.number().int().min(200).max(30000).optional(),
+  simulateDelayMs: z.number().int().min(0).max(10000).optional(),
+  chaosMode: z.boolean().optional(),
   cardDetails: z
     .object({
       cardNumber: z.string().optional(),
