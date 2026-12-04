@@ -12,19 +12,19 @@ import {
   Activity,
   CreditCard,
   Smartphone,
-  ExternalLink,
+  RotateCcw,
 } from 'lucide-react';
 
-type SimulationScenario = 'APPROVED_UPI' | 'APPROVED_CARD' | 'DECLINED' | 'TIMEOUT';
+type SimulationScenario = 'APPROVED_UPI' | 'APPROVED_CARD' | 'STUCK_ROLLBACK' | 'DECLINED' | 'TIMEOUT';
 
 export default function LiveSimulationSandbox() {
   const [scenario, setScenario] = useState<SimulationScenario>('APPROVED_UPI');
   const [isRunning, setIsRunning] = useState<boolean>(false);
   const [activeStep, setActiveStep] = useState<number>(0);
-  const [status, setStatus] = useState<'IDLE' | 'RUNNING' | 'SUCCESS' | 'DECLINED' | 'TIMEOUT'>('IDLE');
+  const [status, setStatus] = useState<'IDLE' | 'RUNNING' | 'PENDING' | 'REVERSED' | 'SUCCESS' | 'DECLINED' | 'TIMEOUT'>('IDLE');
   const [logs, setLogs] = useState<string[]>([
-    '[STANDBY] ApexPay Bank/UPI Simulation Switch v2.4 online',
-    '[READY] Click any test scenario below to simulate payment packet traversal',
+    '[STANDBY] ApexPay Bank/UPI Simulation Switch v2.5 online',
+    '[READY] Click any test scenario below (including Stuck → Pending → Rollback)',
   ]);
   const [latency, setLatency] = useState<number>(0);
   const terminalEndRef = useRef<HTMLDivElement>(null);
@@ -48,6 +48,8 @@ export default function LiveSimulationSandbox() {
     const amount =
       selectedScenario === 'APPROVED_CARD'
         ? 2499
+        : selectedScenario === 'STUCK_ROLLBACK'
+        ? 1250.05
         : selectedScenario === 'DECLINED'
         ? 500.02
         : selectedScenario === 'TIMEOUT'
@@ -72,6 +74,35 @@ export default function LiveSimulationSandbox() {
     // Step 3: Bank Switch
     setTimeout(() => {
       setActiveStep(3);
+
+      if (selectedScenario === 'STUCK_ROLLBACK') {
+        setStatus('PENDING');
+        setLogs((prev) => [
+          ...prev,
+          `[${new Date().toLocaleTimeString()}] STAGE 3: Issuing bank debited ₹${amount} into clearing escrow (HOLD).`,
+          `[${new Date().toLocaleTimeString()}] PENDING [RC=09]: Beneficiary rail stalled mid-clearing! Monitoring switch ACK...`,
+        ]);
+
+        setTimeout(() => {
+          setLogs((prev) => [
+            ...prev,
+            `[${new Date().toLocaleTimeString()}] POLL: Retry 1/2 timed out — beneficiary credit did not settle.`,
+          ]);
+        }, 1600);
+
+        setTimeout(() => {
+          setActiveStep(4);
+          setStatus('REVERSED');
+          setIsRunning(false);
+          setLatency(Date.now() - startTime);
+          setLogs((prev) => [
+            ...prev,
+            `[${new Date().toLocaleTimeString()}] SAGA ROLLBACK: Compensating reversal executed (+₹${amount} restored to sender).`,
+            `[${new Date().toLocaleTimeString()}] COMPLETED: Payment marked REVERSED (Zero loss guaranteed).`,
+          ]);
+        }, 3200);
+        return;
+      }
 
       if (selectedScenario === 'DECLINED') {
         setLogs((prev) => [
@@ -244,7 +275,7 @@ export default function LiveSimulationSandbox() {
         <label className="block text-xs font-bold text-slate-300 uppercase tracking-wider mb-2.5">
           Select Simulation Scenario:
         </label>
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
           <button
             type="button"
             onClick={() => runSimulation('APPROVED_UPI')}
@@ -277,6 +308,23 @@ export default function LiveSimulationSandbox() {
               <span className="text-xs font-bold text-white">Card Pay ₹2,499</span>
             </div>
             <p className="text-[10px] text-slate-400 font-mono">Simulate VISA Rail</p>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => runSimulation('STUCK_ROLLBACK')}
+            disabled={isRunning}
+            className={`p-3 rounded-2xl border text-left transition-all ${
+              scenario === 'STUCK_ROLLBACK' && isRunning
+                ? 'bg-purple-600/30 border-purple-400 ring-2 ring-purple-500/40'
+                : 'bg-slate-800/60 hover:bg-slate-800 border-purple-500/50 text-slate-200 hover:border-purple-400'
+            }`}
+          >
+            <div className="flex items-center gap-2 mb-1">
+              <RotateCcw className="w-4 h-4 text-purple-400" />
+              <span className="text-xs font-bold text-white">Stuck → Rollback</span>
+            </div>
+            <p className="text-[10px] text-purple-300 font-mono">Pending → Auto-Reverse</p>
           </button>
 
           <button
@@ -354,6 +402,34 @@ export default function LiveSimulationSandbox() {
                 Simulated response: Insufficient balance or card rail blocked
               </p>
             </div>
+          </div>
+        </div>
+      )}
+
+      {status === 'PENDING' && (
+        <div className="mb-6 p-4 rounded-2xl bg-amber-500/20 border border-amber-400 flex items-center gap-3 animate-pulse">
+          <Clock className="w-6 h-6 text-amber-300 animate-spin" style={{ animationDuration: '4s' }} />
+          <div>
+            <h4 className="text-sm font-bold text-amber-300">
+              Payment Processing / Pending in Clearing Switch (Code 09)
+            </h4>
+            <p className="text-xs text-amber-200/80">
+              Funds held in escrow • Beneficiary bank stalled — triggering Saga Auto-Rollback...
+            </p>
+          </div>
+        </div>
+      )}
+
+      {status === 'REVERSED' && (
+        <div className="mb-6 p-4 rounded-2xl bg-purple-500/20 border border-purple-400 flex items-center gap-3 animate-fade-in">
+          <RotateCcw className="w-6 h-6 text-purple-300" />
+          <div>
+            <h4 className="text-sm font-bold text-purple-200">
+              Saga Auto-Rollback Complete — Funds Restored
+            </h4>
+            <p className="text-xs text-purple-200/80">
+              Stuck pending transaction was safely rolled back to sender wallet with REVERSAL ledger entry.
+            </p>
           </div>
         </div>
       )}
