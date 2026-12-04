@@ -38,6 +38,25 @@ export default function TransactionDetailPage() {
     }
   }, [user, transactionId]);
 
+  // Auto-poll if this transaction is currently PENDING (stuck in clearing)
+  useEffect(() => {
+    if (!receipt || receipt.status !== 'PENDING') return;
+    const poll = setInterval(async () => {
+      try {
+        const updated = await api.getPaymentDetails(receipt.paymentId);
+        if (updated) {
+          setReceipt(updated);
+          if (updated.status !== 'PENDING') {
+            await refreshProfile();
+          }
+        }
+      } catch {
+        // ignore transient poll errors
+      }
+    }, 600);
+    return () => clearInterval(poll);
+  }, [receipt?.paymentId, receipt?.status]);
+
   const loadReceipt = () => {
     api
       .getTransactionById(transactionId)
@@ -260,6 +279,8 @@ export default function TransactionDetailPage() {
                   className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold shrink-0 mt-0.5 ${
                     st.status === 'SUCCESS'
                       ? 'bg-emerald-100 text-emerald-700'
+                      : st.status === 'PENDING'
+                      ? 'bg-amber-100 text-amber-700 animate-pulse'
                       : st.status === 'FAILED'
                       ? 'bg-rose-100 text-rose-700'
                       : 'bg-slate-200 text-slate-600'
@@ -274,6 +295,8 @@ export default function TransactionDetailPage() {
                       className={`text-[9px] uppercase font-bold px-1.5 py-0.2 rounded ${
                         st.status === 'SUCCESS'
                           ? 'bg-emerald-100 text-emerald-800'
+                          : st.status === 'PENDING'
+                          ? 'bg-amber-100 text-amber-800'
                           : st.status === 'FAILED'
                           ? 'bg-rose-100 text-rose-800'
                           : 'bg-slate-200 text-slate-700'

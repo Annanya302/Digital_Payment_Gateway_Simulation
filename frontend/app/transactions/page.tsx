@@ -22,7 +22,7 @@ import { TransactionItem, PaymentReceipt } from '../../lib/types';
 import ReceiptModal from '../../components/ReceiptModal';
 
 export default function TransactionsPage() {
-  const { user } = useAuth();
+  const { user, refreshProfile } = useAuth();
   const router = useRouter();
 
   const [transactions, setTransactions] = useState<TransactionItem[]>([]);
@@ -39,6 +39,17 @@ export default function TransactionsPage() {
   useEffect(() => {
     loadTransactions();
   }, [user, statusFilter, typeFilter, page]);
+
+  // Auto-poll if any displayed transaction is PENDING
+  const hasPending = transactions.some((t) => t.status === 'PENDING');
+  useEffect(() => {
+    if (!hasPending) return;
+    const timer = setInterval(() => {
+      void loadTransactions();
+      void refreshProfile();
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [hasPending]);
 
   const loadTransactions = async () => {
     setIsLoading(true);
@@ -110,7 +121,7 @@ export default function TransactionsPage() {
         <div className="flex items-center justify-between flex-wrap gap-2 pt-2 border-t border-slate-100 text-xs">
           <div className="flex items-center gap-1.5 flex-wrap">
             <span className="text-slate-400 text-[11px] font-semibold mr-1">Status:</span>
-            {['ALL', 'SUCCESS', 'FAILED'].map((st) => (
+            {['ALL', 'SUCCESS', 'PENDING', 'FAILED'].map((st) => (
               <button
                 key={st}
                 type="button"
@@ -131,7 +142,7 @@ export default function TransactionsPage() {
 
           <div className="flex items-center gap-1.5 flex-wrap">
             <span className="text-slate-400 text-[11px] font-semibold mr-1">Type:</span>
-            {['ALL', 'DEBIT', 'CREDIT', 'REFUND'].map((tp) => (
+            {['ALL', 'DEBIT', 'CREDIT', 'REFUND', 'REVERSAL'].map((tp) => (
               <button
                 key={tp}
                 type="button"
@@ -179,6 +190,8 @@ export default function TransactionsPage() {
                 {transactions.map((t) => {
                   const isDebit = t.type === 'DEBIT';
                   const isSuccess = t.status === 'SUCCESS';
+                  const isPending = t.status === 'PENDING';
+                  const isReversal = t.type === 'REVERSAL';
 
                   return (
                     <tr key={t.transaction_id} className="hover:bg-slate-50/70 transition-colors">
@@ -194,10 +207,20 @@ export default function TransactionsPage() {
                       <td className="py-3.5 px-4">
                         <span
                           className={`font-bold inline-flex items-center gap-1 ${
-                            isDebit ? 'text-rose-600' : 'text-emerald-600'
+                            isReversal
+                              ? 'text-purple-600'
+                              : isDebit
+                              ? 'text-rose-600'
+                              : 'text-emerald-600'
                           }`}
                         >
-                          {isDebit ? <ArrowUpRight className="w-3.5 h-3.5" /> : <ArrowDownLeft className="w-3.5 h-3.5" />}
+                          {isReversal ? (
+                            <RotateCcw className="w-3.5 h-3.5" />
+                          ) : isDebit ? (
+                            <ArrowUpRight className="w-3.5 h-3.5" />
+                          ) : (
+                            <ArrowDownLeft className="w-3.5 h-3.5" />
+                          )}
                           <span>{t.type}</span>
                         </span>
                       </td>
@@ -208,7 +231,11 @@ export default function TransactionsPage() {
                         <div className="flex flex-col">
                           <span
                             className={`inline-block w-fit px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
-                              isSuccess ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'
+                              isSuccess
+                                ? 'bg-emerald-50 text-emerald-700'
+                                : isPending
+                                ? 'bg-amber-50 text-amber-700 animate-pulse'
+                                : 'bg-rose-50 text-rose-700'
                             }`}
                           >
                             {t.status}
