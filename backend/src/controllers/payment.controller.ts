@@ -15,16 +15,22 @@ export class PaymentController {
         senderBankCode: req.body.senderBankCode,
         idempotencyKey,
         simulatedOutcome: req.body.simulatedOutcome,
+        rollbackDelayMs: req.body.rollbackDelayMs !== undefined ? Number(req.body.rollbackDelayMs) : undefined,
+        simulateDelayMs: req.body.simulateDelayMs !== undefined ? Number(req.body.simulateDelayMs) : undefined,
+        chaosMode: Boolean(req.body.chaosMode),
         cardDetails: req.body.cardDetails,
       });
 
-      const statusCode = receipt.status === 'SUCCESS' ? 200 : 400;
+      const isSuccess = receipt.status === 'SUCCESS';
+      const isPending = receipt.status === 'PENDING';
+      const statusCode = isSuccess ? 200 : isPending ? 202 : 400;
       res.status(statusCode).json({
-        success: receipt.status === 'SUCCESS',
-        message:
-          receipt.status === 'SUCCESS'
-            ? 'Payment processed successfully'
-            : `Payment failed: ${receipt.failureReason}`,
+        success: isSuccess || isPending,
+        message: isSuccess
+          ? 'Payment processed successfully'
+          : isPending
+          ? 'Payment is processing (stuck in clearing switch; monitoring for auto-rollback)'
+          : `Payment failed: ${receipt.failureReason}`,
         data: receipt,
       });
     } catch (error) {
@@ -44,16 +50,22 @@ export class PaymentController {
         senderBankCode: req.body.senderBankCode,
         idempotencyKey,
         simulatedOutcome: req.body.simulatedOutcome,
+        rollbackDelayMs: req.body.rollbackDelayMs !== undefined ? Number(req.body.rollbackDelayMs) : undefined,
+        simulateDelayMs: req.body.simulateDelayMs !== undefined ? Number(req.body.simulateDelayMs) : undefined,
+        chaosMode: Boolean(req.body.chaosMode),
         cardDetails: req.body.cardDetails,
       });
 
-      const statusCode = receipt.status === 'SUCCESS' ? 200 : 400;
+      const isSuccess = receipt.status === 'SUCCESS';
+      const isPending = receipt.status === 'PENDING';
+      const statusCode = isSuccess ? 200 : isPending ? 202 : 400;
       res.status(statusCode).json({
-        success: receipt.status === 'SUCCESS',
-        message:
-          receipt.status === 'SUCCESS'
-            ? 'Merchant payment processed successfully'
-            : `Merchant payment failed: ${receipt.failureReason}`,
+        success: isSuccess || isPending,
+        message: isSuccess
+          ? 'Merchant payment processed successfully'
+          : isPending
+          ? 'Merchant payment is processing (stuck in clearing switch; monitoring for auto-rollback)'
+          : `Merchant payment failed: ${receipt.failureReason}`,
         data: receipt,
       });
     } catch (error) {

@@ -1,4 +1,18 @@
+import { PaymentReceipt, RefundInboxItem, RefundItem, TransactionItem } from './types';
+
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api';
+
+export class PaymentSimulationError extends Error {
+  public receipt?: PaymentReceipt;
+  public status: number;
+
+  constructor(message: string, status: number, receipt?: PaymentReceipt) {
+    super(message);
+    this.name = 'PaymentSimulationError';
+    this.status = status;
+    this.receipt = receipt;
+  }
+}
 
 class ApiClient {
   private getToken(): string | null {
@@ -26,6 +40,9 @@ class ApiClient {
 
     if (!response.ok) {
       const errorMsg = data.message || `Request failed with status ${response.status}`;
+      if (data.data && data.data.paymentId) {
+        throw new PaymentSimulationError(errorMsg, response.status, data.data);
+      }
       throw new Error(errorMsg);
     }
 
@@ -121,16 +138,18 @@ class ApiClient {
   }
 
   // --- Payments ---
-  sendMoney(payload: any) {
+  sendMoney(payload: any, idempotencyKey?: string) {
     return this.request<any>('/payments/send', {
       method: 'POST',
+      headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined,
       body: JSON.stringify(payload),
     });
   }
 
-  payMerchant(payload: any) {
+  payMerchant(payload: any, idempotencyKey?: string) {
     return this.request<any>('/payments/merchant', {
       method: 'POST',
+      headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined,
       body: JSON.stringify(payload),
     });
   }
@@ -173,14 +192,32 @@ class ApiClient {
 
   // --- Refunds ---
   requestRefund(payload: { paymentId: string; reason: string; amount?: number }) {
-    return this.request<any>('/refunds', {
+    return this.request<{ refund: RefundItem }>('/refunds', {
       method: 'POST',
       body: JSON.stringify(payload),
     });
   }
 
   getRefunds() {
-    return this.request<any>('/refunds');
+    return this.request<RefundItem[]>('/refunds');
+  }
+
+  getRefundInbox() {
+    return this.request<RefundInboxItem[]>('/refunds/inbox');
+  }
+
+  approveRefund(refundId: string, reason?: string) {
+    return this.request<{ refund: RefundItem; transaction?: TransactionItem }>(`/refunds/${refundId}/approve`, {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    });
+  }
+
+  rejectRefund(refundId: string, reason?: string) {
+    return this.request<{ refund: RefundItem }>(`/refunds/${refundId}/reject`, {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    });
   }
 
   getRefundById(refundId: string) {
