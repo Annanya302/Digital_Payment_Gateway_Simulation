@@ -2,11 +2,12 @@
 
 import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 import {
-  Store,
   Wallet,
   Smartphone,
   CreditCard,
+  Building2,
   ShoppingBag,
   Utensils,
   Tv,
@@ -14,13 +15,15 @@ import {
   AlertCircle,
   ArrowRight,
   Check,
+  FlaskConical,
 } from 'lucide-react';
 import { useAuth } from '../../lib/auth-context';
-import { api } from '../../lib/api';
-import { Merchant, PaymentMode, SimulatorOutcome, PaymentReceipt } from '../../lib/types';
-import SimulatorControls from '../../components/SimulatorControls';
+import { api, PaymentSimulationError } from '../../lib/api';
+import { Merchant, PaymentMode, PaymentReceipt } from '../../lib/types';
+import SimulatorControls, { SimulatorConfig } from '../../components/SimulatorControls';
 import PinModal from '../../components/PinModal';
 import ReceiptModal from '../../components/ReceiptModal';
+import LivePaymentExecutionModal from '../../components/LivePaymentExecutionModal';
 
 export default function MerchantPaymentPage() {
   const { user, wallet, refreshProfile } = useAuth();
@@ -30,7 +33,9 @@ export default function MerchantPaymentPage() {
   const [selectedMerchantId, setSelectedMerchantId] = useState<string>('');
   const [amount, setAmount] = useState('899');
   const [paymentMode, setPaymentMode] = useState<PaymentMode>('WALLET');
-  const [simulatedOutcome, setSimulatedOutcome] = useState<SimulatorOutcome | 'AUTO'>('AUTO');
+  const [simConfig, setSimConfig] = useState<SimulatorConfig>({
+    selection: 'APPROVED',
+  });
 
   const [cardNumber, setCardNumber] = useState('4111 2222 3333 4444');
   const [cardExpiry, setCardExpiry] = useState('12/28');
@@ -41,10 +46,17 @@ export default function MerchantPaymentPage() {
   const [pinError, setPinError] = useState<string | null>(null);
   const [pageError, setPageError] = useState<string | null>(null);
 
+  const [isLiveModalOpen, setIsLiveModalOpen] = useState(false);
+  const [liveError, setLiveError] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<PaymentReceipt | null>(null);
   const [isReceiptOpen, setIsReceiptOpen] = useState(false);
 
   useEffect(() => {
+    if (user?.role === 'merchant') {
+      router.replace('/merchant/refunds');
+      return;
+    }
+
     api
       .getMerchants()
       .then((data) => {
@@ -54,9 +66,9 @@ export default function MerchantPaymentPage() {
         }
       })
       .catch((err) => console.error(err));
-  }, []);
+  }, [router, user]);
 
-  if (!user) return null;
+  if (!user || user.role !== 'customer') return null;
 
   const handleInitiate = (e: React.FormEvent) => {
     e.preventDefault();
@@ -85,6 +97,7 @@ export default function MerchantPaymentPage() {
   const handlePinSubmit = async (pin: string) => {
     setIsAuthorizing(true);
     setPinError(null);
+    setLiveError(null);
 
     try {
       const payload: any = {
@@ -92,7 +105,7 @@ export default function MerchantPaymentPage() {
         amount: parseFloat(amount),
         paymentMode,
         pin,
-        simulatedOutcome: simulatedOutcome === 'AUTO' ? undefined : simulatedOutcome,
+        simulatedOutcome: simConfig.selection,
       };
 
       if (paymentMode === 'CARD') {
@@ -103,17 +116,23 @@ export default function MerchantPaymentPage() {
         };
       }
 
-      const receiptData = await api.payMerchant(payload);
+      setReceipt(null);
       setIsPinModalOpen(false);
+      setIsLiveModalOpen(true);
+
+      const receiptData = await api.payMerchant(payload);
       setReceipt(receiptData);
-      setIsReceiptOpen(true);
       await refreshProfile();
     } catch (err: any) {
-      if (err.message && err.message.toLowerCase().includes('pin')) {
+      if (err instanceof PaymentSimulationError && err.receipt) {
+        setReceipt(err.receipt);
+        await refreshProfile();
+      } else if (err.message && err.message.toLowerCase().includes('pin')) {
+        setIsLiveModalOpen(false);
+        setIsPinModalOpen(true);
         setPinError(err.message);
       } else {
-        setIsPinModalOpen(false);
-        setPageError(err.message || 'Merchant payment failed');
+        setLiveError(err.message || 'Merchant payment failed');
       }
     } finally {
       setIsAuthorizing(false);
@@ -136,17 +155,26 @@ export default function MerchantPaymentPage() {
   };
 
   return (
-    <div className="max-w-2xl mx-auto space-y-6">
-      <div>
-        <h1 className="text-2xl font-black text-slate-900 tracking-tight">Pay a Merchant</h1>
-        <p className="text-xs text-slate-500 mt-1">
-          Simulated merchant checkout gateway supporting Wallet, UPI 2.0, and Card rails
-        </p>
+    <div className="max-w-3xl mx-auto space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-black text-slate-900 tracking-tight">Pay a Merchant</h1>
+          <p className="text-xs text-slate-500 mt-1">
+            Pay a merchant or simulate a bank timeout.
+          </p>
+        </div>
+        <Link
+          href="/simulator"
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-xl text-xs font-bold transition-colors self-start"
+        >
+          <FlaskConical className="w-3.5 h-3.5" />
+          <span>Open Simulation Lab</span>
+        </Link>
       </div>
 
       <SimulatorControls
-        selectedOutcome={simulatedOutcome}
-        onChange={(outcome) => setSimulatedOutcome(outcome)}
+        config={simConfig}
+        onChange={setSimConfig}
       />
 
       {pageError && (
@@ -171,10 +199,11 @@ export default function MerchantPaymentPage() {
                     key={m.merchant_id}
                     type="button"
                     onClick={() => setSelectedMerchantId(m.merchant_id)}
-                    className={`p-3.5 rounded-2xl border text-left flex items-start justify-between transition-all ${isSelected
-                      ? 'border-indigo-600 bg-indigo-50/50 shadow-sm ring-1 ring-indigo-600'
-                      : 'border-slate-200 hover:bg-slate-50'
-                      }`}
+                    className={`p-3.5 rounded-2xl border text-left flex items-start justify-between transition-all ${
+                      isSelected
+                        ? 'border-indigo-600 bg-indigo-50/50 shadow-sm ring-1 ring-indigo-600'
+                        : 'border-slate-200 hover:bg-slate-50'
+                    }`}
                   >
                     <div className="flex items-start gap-3">
                       <div className="w-10 h-10 rounded-xl bg-white border border-slate-200 flex items-center justify-center shrink-0">
@@ -182,7 +211,9 @@ export default function MerchantPaymentPage() {
                       </div>
                       <div>
                         <p className="font-bold text-xs text-slate-900">{m.name}</p>
-                        <p className="text-[10px] text-slate-500 font-mono">{m.upi_id}</p>
+                        <p className="text-[10px] text-slate-500 font-mono">
+                          {m.upi_id} • {m.bank_code || 'ICICI'}
+                        </p>
                         <span className="inline-block mt-1 text-[9px] font-semibold text-slate-600 px-1.5 py-0.5 rounded bg-slate-100">
                           {m.category}
                         </span>
@@ -238,27 +269,29 @@ export default function MerchantPaymentPage() {
             <label className="block text-xs font-bold text-slate-700 mb-2">
               Select Payment Method
             </label>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <button
                 type="button"
                 onClick={() => setPaymentMode('WALLET')}
-                className={`p-3.5 rounded-2xl border text-left flex flex-col justify-between transition-all ${paymentMode === 'WALLET'
-                  ? 'border-indigo-600 bg-indigo-50/50 shadow-sm'
-                  : 'border-slate-200 hover:bg-slate-50'
-                  }`}
+                className={`p-3.5 rounded-2xl border text-left flex flex-col justify-between transition-all ${
+                  paymentMode === 'WALLET'
+                    ? 'border-indigo-600 bg-indigo-50/50 shadow-sm'
+                    : 'border-slate-200 hover:bg-slate-50'
+                }`}
               >
                 <Wallet className={`w-5 h-5 mb-2 ${paymentMode === 'WALLET' ? 'text-indigo-600' : 'text-slate-400'}`} />
-                <p className="font-bold text-xs text-slate-900">ApexPay Wallet</p>
+                <p className="font-bold text-xs text-slate-900">Wallet</p>
                 <p className="text-[11px] text-slate-500">₹{(wallet?.balance ?? 0).toFixed(2)}</p>
               </button>
 
               <button
                 type="button"
                 onClick={() => setPaymentMode('UPI')}
-                className={`p-3.5 rounded-2xl border text-left flex flex-col justify-between transition-all ${paymentMode === 'UPI'
-                  ? 'border-indigo-600 bg-indigo-50/50 shadow-sm'
-                  : 'border-slate-200 hover:bg-slate-50'
-                  }`}
+                className={`p-3.5 rounded-2xl border text-left flex flex-col justify-between transition-all ${
+                  paymentMode === 'UPI'
+                    ? 'border-indigo-600 bg-indigo-50/50 shadow-sm'
+                    : 'border-slate-200 hover:bg-slate-50'
+                }`}
               >
                 <Smartphone className={`w-5 h-5 mb-2 ${paymentMode === 'UPI' ? 'text-indigo-600' : 'text-slate-400'}`} />
                 <p className="font-bold text-xs text-slate-900">Simulated UPI</p>
@@ -268,17 +301,64 @@ export default function MerchantPaymentPage() {
               <button
                 type="button"
                 onClick={() => setPaymentMode('CARD')}
-                className={`p-3.5 rounded-2xl border text-left flex flex-col justify-between transition-all ${paymentMode === 'CARD'
-                  ? 'border-indigo-600 bg-indigo-50/50 shadow-sm'
-                  : 'border-slate-200 hover:bg-slate-50'
-                  }`}
+                className={`p-3.5 rounded-2xl border text-left flex flex-col justify-between transition-all ${
+                  paymentMode === 'CARD'
+                    ? 'border-indigo-600 bg-indigo-50/50 shadow-sm'
+                    : 'border-slate-200 hover:bg-slate-50'
+                }`}
               >
                 <CreditCard className={`w-5 h-5 mb-2 ${paymentMode === 'CARD' ? 'text-indigo-600' : 'text-slate-400'}`} />
                 <p className="font-bold text-xs text-slate-900">Simulated Card</p>
                 <p className="text-[11px] text-slate-500">Visa / RuPay</p>
               </button>
+
+              <button
+                type="button"
+                onClick={() => setPaymentMode('NET_BANKING')}
+                className={`p-3.5 rounded-2xl border text-left flex flex-col justify-between transition-all ${
+                  paymentMode === 'NET_BANKING'
+                    ? 'border-indigo-600 bg-indigo-50/50 shadow-sm'
+                    : 'border-slate-200 hover:bg-slate-50'
+                }`}
+              >
+                <Building2 className={`w-5 h-5 mb-2 ${paymentMode === 'NET_BANKING' ? 'text-indigo-600' : 'text-slate-400'}`} />
+                <p className="font-bold text-xs text-slate-900">Net Banking</p>
+                <p className="text-[11px] text-slate-500">Direct CBS</p>
+              </button>
             </div>
           </div>
+
+          {paymentMode === 'CARD' && (
+            <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl space-y-3">
+              <div className="flex items-center justify-between">
+                <p className="text-xs font-bold text-slate-700">Test card details</p>
+              </div>
+              <input
+                type="text"
+                value={cardNumber}
+                onChange={(e) => setCardNumber(e.target.value)}
+                placeholder="4111 2222 3333 4444"
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono font-bold"
+              />
+              <div className="grid grid-cols-2 gap-3">
+                <input
+                  type="text"
+                  value={cardExpiry}
+                  onChange={(e) => setCardExpiry(e.target.value)}
+                  placeholder="MM/YY"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono"
+                />
+                <input
+                  type="password"
+                  maxLength={3}
+                  value={cardCvv}
+                  onChange={(e) => setCardCvv(e.target.value)}
+                  placeholder="CVV"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono"
+                />
+              </div>
+            </div>
+          )}
 
           <button
             type="submit"
@@ -299,6 +379,23 @@ export default function MerchantPaymentPage() {
         recipientName={selectedMerchant?.name || 'Merchant'}
         isLoading={isAuthorizing}
         error={pinError}
+      />
+
+      <LivePaymentExecutionModal
+        isOpen={isLiveModalOpen}
+        isSubmitting={isAuthorizing}
+        receipt={receipt}
+        errorMessage={liveError}
+        amount={parseFloat(amount) || 0}
+        paymentMode={paymentMode}
+        recipient={selectedMerchant?.name || 'Merchant'}
+        onReceiptUpdated={(updated) => setReceipt(updated)}
+        onViewOfficialReceipt={(rec) => {
+          setIsLiveModalOpen(false);
+          setReceipt(rec);
+          setIsReceiptOpen(true);
+        }}
+        onClose={() => setIsLiveModalOpen(false)}
       />
 
       <ReceiptModal

@@ -202,12 +202,15 @@ export default function ReceiptModal({
                 ).map((stage) => {
                   const isStageSuccess = stage.status === 'SUCCESS';
                   const isStageFailed = stage.status === 'FAILED';
+                  const isStagePending = stage.status === 'PENDING';
                   return (
                     <div key={stage.stageNumber} className="flex items-start gap-2.5">
                       <div
                         className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold shrink-0 mt-0.5 ${
                           isStageSuccess
                             ? 'bg-emerald-100 text-emerald-700'
+                            : isStagePending
+                            ? 'bg-amber-100 text-amber-700 animate-pulse'
                             : isStageFailed
                             ? 'bg-rose-100 text-rose-700'
                             : 'bg-slate-100 text-slate-500'
@@ -222,6 +225,8 @@ export default function ReceiptModal({
                             className={`text-[9px] uppercase font-bold px-1.5 py-0.2 rounded ${
                               isStageSuccess
                                 ? 'bg-emerald-50 text-emerald-700'
+                                : isStagePending
+                                ? 'bg-amber-50 text-amber-700'
                                 : isStageFailed
                                 ? 'bg-rose-50 text-rose-700'
                                 : 'bg-slate-100 text-slate-500'
