@@ -11,6 +11,7 @@ export interface SimulatorRequest {
   receiverBankCode?: BankCode | string;
   forceOutcome?: SimulatorOutcome;
   simulateDelayMs?: number;
+  chaosMode?: boolean;
 }
 
 export interface SimulatorResponse {
@@ -107,6 +108,8 @@ export class BankSimulator {
     const baseDelay =
       outcome === 'TIMEOUT'
         ? 1200
+        : outcome === 'STUCK_ROLLBACK'
+        ? 450
         : outcome === 'BANK_UNAVAILABLE'
         ? 350
         : 250;
@@ -141,6 +144,22 @@ export class BankSimulator {
         responseMessage: isSameBank
           ? `Intra-Bank Transfer Authorized Instantly${isDegraded ? ` (Degraded Switch: ${degradedBankName} under high load)` : ''}`
           : `Inter-Bank Authorization Cleared via Clearing House${isDegraded ? ` (Degraded Switch: ${degradedBankName} under high load)` : ''}`,
+        networkTimestamp,
+        simulatedGateway: gatewayName,
+        transferType,
+        latencyMs,
+      };
+    }
+
+    if (outcome === 'STUCK_ROLLBACK') {
+      const holdCode = `HOLD-${Math.random().toString(36).substring(2, 9).toUpperCase()}`;
+      logger.warn(`[BankSimulator] Payment STUCK in clearing switch (${holdCode}); pending settlement or auto-rollback`);
+      return {
+        outcome: 'STUCK_ROLLBACK',
+        authCode: holdCode,
+        responseCode: '09',
+        responseMessage:
+          'Issuing bank debited funds into clearing escrow, but beneficiary switch stalled (PENDING). Monitoring for settlement or automatic Saga rollback.',
         networkTimestamp,
         simulatedGateway: gatewayName,
         transferType,
@@ -205,6 +224,7 @@ export class BankSimulator {
       if (id.includes('decline') || id.includes('fail')) return 'DECLINED';
       if (id.includes('timeout')) return 'TIMEOUT';
       if (id.includes('unavailable') || id.includes('down')) return 'BANK_UNAVAILABLE';
+      if (id.includes('stuck') || id.includes('pending') || id.includes('rollback')) return 'STUCK_ROLLBACK';
     }
 
     // 3. Card triggers
@@ -212,16 +232,28 @@ export class BankSimulator {
       if (req.cardLast4 === '0002' || req.cardLast4 === '9992') return 'DECLINED';
       if (req.cardLast4 === '0003' || req.cardLast4 === '9993') return 'TIMEOUT';
       if (req.cardLast4 === '0004' || req.cardLast4 === '9994') return 'BANK_UNAVAILABLE';
+      if (req.cardLast4 === '0005' || req.cardLast4 === '9995') return 'STUCK_ROLLBACK';
     }
 
     // 4. Amount fraction triggers for deterministic testing:
     // Any amount ending in .02 (e.g., 100.02) triggers DECLINED
     // Any amount ending in .03 (e.g., 100.03) triggers TIMEOUT
     // Any amount ending in .04 (e.g., 100.04) triggers BANK_UNAVAILABLE
+    // Any amount ending in .05 (e.g., 100.05) triggers STUCK_ROLLBACK
     const cents = Math.round((req.amount - Math.floor(req.amount)) * 100);
     if (cents === 2) return 'DECLINED';
     if (cents === 3) return 'TIMEOUT';
     if (cents === 4) return 'BANK_UNAVAILABLE';
+    if (cents === 5) return 'STUCK_ROLLBACK';
+
+    // 5. Realistic Chaos Mode: intermittent real-world anomalies (some payments get stuck in between and rollback!)
+    if (req.chaosMode) {
+      const roll = Math.random();
+      if (roll < 0.35) return 'STUCK_ROLLBACK';
+      if (roll < 0.50) return 'DECLINED';
+      if (roll < 0.62) return 'TIMEOUT';
+      return 'APPROVED';
+    }
 
     // Default to APPROVED
     return 'APPROVED';

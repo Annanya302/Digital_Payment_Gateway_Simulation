@@ -8,6 +8,7 @@ import {
   SimulatorOutcome,
   PipelineStage,
   BankCode,
+  UserRole,
 } from '../types/models.js';
 import { bankSimulator, SimulatorResponse } from '../simulators/bankSimulator.js';
 import { comparePin } from '../utils/password.js';
@@ -26,6 +27,9 @@ export interface SendMoneyParams {
   senderBankCode?: BankCode;
   idempotencyKey?: string;
   simulatedOutcome?: SimulatorOutcome;
+  rollbackDelayMs?: number;
+  simulateDelayMs?: number;
+  chaosMode?: boolean;
   cardDetails?: {
     cardNumber?: string;
     expiry?: string;
@@ -42,6 +46,9 @@ export interface PayMerchantParams {
   senderBankCode?: BankCode;
   idempotencyKey?: string;
   simulatedOutcome?: SimulatorOutcome;
+  rollbackDelayMs?: number;
+  simulateDelayMs?: number;
+  chaosMode?: boolean;
   cardDetails?: {
     cardNumber?: string;
     expiry?: string;
@@ -80,10 +87,59 @@ export interface PaymentReceipt {
   pipelineStages: PipelineStage[];
   failureReason?: string | null;
   reversalStatus?: 'NONE' | 'INITIATED' | 'REVERSED';
+  reversalReason?: string | null;
+  rollbackEtaMs?: number | null;
+  rollbackAt?: string | null;
   createdAt: string;
 }
 
 export class PaymentService {
+  private pendingRollbackTimers: Map<string, { midTimer?: NodeJS.Timeout; rollbackTimer: NodeJS.Timeout }> = new Map();
+
+  private clearRollbackTimers(paymentId: string) {
+    const timers = this.pendingRollbackTimers.get(paymentId);
+    if (timers) {
+      if (timers.midTimer) clearTimeout(timers.midTimer);
+      clearTimeout(timers.rollbackTimer);
+      this.pendingRollbackTimers.delete(paymentId);
+    }
+  }
+
+  private debitSenderSource(senderId: string, paymentMode: PaymentMode, amount: number) {
+    if (paymentMode === 'WALLET') {
+      db.updateWalletBalance(senderId, -amount);
+      return;
+    }
+    const primaryAcc = db.getPrimaryBankAccount(senderId);
+    if (primaryAcc) {
+      db.updateBankAccountBalance(primaryAcc.account_id, -amount);
+    } else if (db.getWalletByUserId(senderId)) {
+      db.updateWalletBalance(senderId, -amount);
+    }
+  }
+
+  private creditSenderSource(senderId: string, paymentMode: PaymentMode, amount: number) {
+    if (paymentMode === 'WALLET') {
+      db.updateWalletBalance(senderId, amount);
+      return;
+    }
+    const primaryAcc = db.getPrimaryBankAccount(senderId);
+    if (primaryAcc) {
+      db.updateBankAccountBalance(primaryAcc.account_id, amount);
+    } else if (db.getWalletByUserId(senderId)) {
+      db.updateWalletBalance(senderId, amount);
+    }
+  }
+
+  private emitSenderBalance(senderId: string) {
+    const wallet = db.getWalletByUserId(senderId);
+    const bankAcc = db.getPrimaryBankAccount(senderId);
+    socketService.emitToUser(senderId, 'balance_updated', {
+      userId: senderId,
+      walletBalance: wallet?.balance ?? 0,
+      bankBalance: bankAcc?.balance ?? 0,
+    });
+  }
   /**
    * P2P: Send money to another registered user using the 11-stage processing pipeline
    */
@@ -210,7 +266,30 @@ export class PaymentService {
       senderBankCode,
       receiverBankCode,
       forceOutcome: params.simulatedOutcome,
+      simulateDelayMs: params.simulateDelayMs,
+      chaosMode: params.chaosMode,
     });
+
+    if (simulatorResult.outcome === 'STUCK_ROLLBACK') {
+      return this.handleStuckPendingPayment({
+        paymentId,
+        referenceId,
+        senderId: sender.user_id,
+        senderName: sender.name,
+        senderRole: sender.role,
+        receiverId: receiver.user_id,
+        counterpartyLabel: receiver.name,
+        amount: params.amount,
+        paymentMode: params.paymentMode,
+        idempotencyKey: params.idempotencyKey,
+        senderBankCode,
+        receiverBankCode,
+        transferType,
+        simulatorResult,
+        stages,
+        rollbackDelayMs: params.rollbackDelayMs,
+      });
+    }
 
     if (simulatorResult.outcome !== 'APPROVED') {
       recordStage(
@@ -490,7 +569,30 @@ export class PaymentService {
       senderBankCode,
       receiverBankCode,
       forceOutcome: params.simulatedOutcome,
+      simulateDelayMs: params.simulateDelayMs,
+      chaosMode: params.chaosMode,
     });
+
+    if (simulatorResult.outcome === 'STUCK_ROLLBACK') {
+      return this.handleStuckPendingPayment({
+        paymentId,
+        referenceId,
+        senderId: sender.user_id,
+        senderName: sender.name,
+        senderRole: sender.role,
+        merchantId: merchant.merchant_id,
+        counterpartyLabel: merchant.name,
+        amount: params.amount,
+        paymentMode: params.paymentMode,
+        idempotencyKey: params.idempotencyKey,
+        senderBankCode,
+        receiverBankCode,
+        transferType,
+        simulatorResult,
+        stages,
+        rollbackDelayMs: params.rollbackDelayMs,
+      });
+    }
 
     if (simulatorResult.outcome !== 'APPROVED') {
       recordStage(8, 'Transaction Authorization', 'FAILED', `Declined: ${simulatorResult.responseMessage}`);
@@ -547,6 +649,7 @@ export class PaymentService {
     } else if (senderPrimaryBank) {
       db.updateBankAccountBalance(senderPrimaryBank.account_id, -params.amount);
     }
+    db.updateMerchantBalance(merchant.merchant_id, params.amount);
     recordStage(9, 'Atomic Debit & Credit', 'SUCCESS', `Settled ₹${params.amount.toFixed(2)} to merchant account`);
 
     recordStage(10, 'Status Update', 'SUCCESS', 'Transaction recorded as SUCCESS');
@@ -588,6 +691,17 @@ export class PaymentService {
       metadata: { paymentId, referenceId, merchantName: merchant.name },
     });
 
+    const merchantUser = db.findUserByMerchantId(merchant.merchant_id);
+    if (merchantUser) {
+      await notificationService.sendNotification({
+        userId: merchantUser.user_id,
+        title: 'Merchant Payment Received',
+        message: `₹${params.amount.toFixed(2)} received from ${sender.name} via ${params.paymentMode}. Ref: ${referenceId}`,
+        type: 'PAYMENT_RECEIVED',
+        metadata: { paymentId, referenceId, senderName: sender.name },
+      });
+    }
+
     const senderWallet = db.getWalletByUserId(sender.user_id);
     const senderBankAcc = db.getPrimaryBankAccount(sender.user_id);
 
@@ -615,6 +729,278 @@ export class PaymentService {
   }
 
   /**
+   * Handle a payment that gets stuck mid-clearing in PENDING state and automatically rolls back via Saga compensation
+   */
+  private async handleStuckPendingPayment(ctx: {
+    paymentId: string;
+    referenceId: string;
+    senderId: string;
+    senderName: string;
+    senderRole: UserRole;
+    receiverId?: string;
+    merchantId?: string;
+    counterpartyLabel: string;
+    amount: number;
+    paymentMode: PaymentMode;
+    idempotencyKey?: string;
+    senderBankCode: BankCode;
+    receiverBankCode: BankCode;
+    transferType: 'INTRA_BANK' | 'INTER_BANK';
+    simulatorResult: SimulatorResponse;
+    stages: PipelineStage[];
+    rollbackDelayMs?: number;
+  }): Promise<PaymentReceipt> {
+    const now = () => new Date().toISOString();
+    const rollbackDelayMs = ctx.rollbackDelayMs ?? 5500;
+    const rollbackAt = new Date(Date.now() + rollbackDelayMs).toISOString();
+
+    ctx.stages.push({
+      stageNumber: 8,
+      stageName: 'Transaction Authorization',
+      status: 'SUCCESS',
+      timestamp: now(),
+      detail: `Issuing debit held (${ctx.simulatorResult.authCode}); awaiting beneficiary switch ACK`,
+    });
+
+    // Debit sender into clearing escrow hold (receiver is NOT credited)
+    this.debitSenderSource(ctx.senderId, ctx.paymentMode, ctx.amount);
+
+    ctx.stages.push({
+      stageNumber: 9,
+      stageName: 'Atomic Debit & Credit',
+      status: 'PENDING',
+      timestamp: now(),
+      detail: `Debited ₹${ctx.amount.toFixed(2)} into clearing escrow; waiting on ${ctx.receiverBankCode} credit ACK`,
+    });
+    ctx.stages.push({
+      stageNumber: 10,
+      stageName: 'Status Update',
+      status: 'PENDING',
+      timestamp: now(),
+      detail: `Payment stuck in PENDING state — monitoring switch (auto-rollback in ${(rollbackDelayMs / 1000).toFixed(1)}s)`,
+    });
+    ctx.stages.push({
+      stageNumber: 11,
+      stageName: 'Notification Generation',
+      status: 'PENDING',
+      timestamp: now(),
+      detail: 'Dispatched processing/pending alert; Saga auto-rollback timer armed',
+    });
+
+    const pendingPayment = db.createPayment({
+      payment_id: ctx.paymentId,
+      sender_id: ctx.senderId,
+      receiver_id: ctx.receiverId ?? null,
+      merchant_id: ctx.merchantId ?? null,
+      amount: ctx.amount,
+      payment_mode: ctx.paymentMode,
+      status: 'PENDING',
+      idempotency_key: ctx.idempotencyKey,
+      reference_id: ctx.referenceId,
+      failure_reason: `Payment stuck at ${ctx.receiverBankCode} clearing switch; awaiting confirmation or auto-rollback`,
+      simulated_outcome: 'STUCK_ROLLBACK',
+      sender_bank_code: ctx.senderBankCode,
+      receiver_bank_code: ctx.receiverBankCode,
+      transfer_type: ctx.transferType,
+      pipeline_stages: ctx.stages,
+      reversal_status: 'INITIATED',
+      rollback_eta_ms: rollbackDelayMs,
+      rollback_at: rollbackAt,
+      created_at: now(),
+    });
+
+    db.createTransaction({
+      transaction_id: uuidv4(),
+      payment_id: ctx.paymentId,
+      user_id: ctx.senderId,
+      type: 'DEBIT',
+      amount: ctx.amount,
+      status: 'PENDING',
+      reference_id: ctx.referenceId,
+      failure_reason: 'Funds held in clearing escrow (PENDING)',
+      created_at: now(),
+    });
+
+    await notificationService.sendNotification({
+      userId: ctx.senderId,
+      title: 'Payment Processing (Pending)',
+      message: `₹${ctx.amount.toFixed(2)} to ${ctx.counterpartyLabel} is stuck in clearing. Monitoring switch for settlement or automatic rollback.`,
+      type: 'PAYMENT_PENDING',
+      metadata: { paymentId: ctx.paymentId, referenceId: ctx.referenceId, rollbackAt },
+    });
+
+    this.emitSenderBalance(ctx.senderId);
+    const receipt = this.buildReceiptFromPayment(pendingPayment);
+    socketService.emitToUser(ctx.senderId, 'transaction_created', receipt);
+    socketService.emitToAdmin('admin_payment_stream', pendingPayment);
+
+    auditService.log({
+      eventType: 'PAYMENT_STUCK_PENDING',
+      actorId: ctx.senderId,
+      actorName: ctx.senderName,
+      actorRole: ctx.senderRole,
+      targetResource: `PAYMENT:${ctx.paymentId}`,
+      action: 'PAYMENT_STUCK_IN_CLEARING',
+      details: {
+        referenceId: ctx.referenceId,
+        amount: ctx.amount,
+        counterparty: ctx.counterpartyLabel,
+        rollbackDelayMs,
+      },
+    });
+
+    // Schedule mid-flight polling update & automatic Saga rollback
+    const midDelay = Math.max(100, Math.floor(rollbackDelayMs * 0.45));
+    const midTimer = setTimeout(() => {
+      const current = db.findPaymentById(ctx.paymentId);
+      if (!current || current.status !== 'PENDING') return;
+      const updatedStages = (current.pipeline_stages || []).map((st) =>
+        st.stageNumber === 10
+          ? {
+              ...st,
+              timestamp: new Date().toISOString(),
+              detail: `Beneficiary switch (${ctx.receiverBankCode}) ACK retry timed out — escalating to Saga Auto-Rollback...`,
+            }
+          : st
+      );
+      const updated = db.updatePayment(ctx.paymentId, { pipeline_stages: updatedStages });
+      socketService.emitToUser(ctx.senderId, 'payment_status_updated', this.buildReceiptFromPayment(updated));
+    }, midDelay);
+
+    const rollbackTimer = setTimeout(() => {
+      void this.executeAutoRollback(ctx.paymentId);
+    }, rollbackDelayMs);
+
+    midTimer.unref?.();
+    rollbackTimer.unref?.();
+    this.pendingRollbackTimers.set(ctx.paymentId, { midTimer, rollbackTimer });
+
+    return receipt;
+  }
+
+  /**
+   * Executes the compensating Saga rollback for a stuck PENDING payment
+   */
+  public async executeAutoRollback(
+    paymentId: string,
+    customReason?: string
+  ): Promise<PaymentReceipt | null> {
+    this.clearRollbackTimers(paymentId);
+
+    const payment = db.findPaymentById(paymentId);
+    if (!payment || payment.status !== 'PENDING') {
+      return payment ? this.buildReceiptFromPayment(payment) : null;
+    }
+
+    const sender = db.findUserById(payment.sender_id);
+    if (!sender) return null;
+
+    const now = new Date().toISOString();
+    const reversalReason =
+      customReason || 'Automatic Saga rollback after beneficiary clearing switch timed out (no credit occurred)';
+
+    // 1. Restore debited funds back to sender
+    this.creditSenderSource(sender.user_id, payment.payment_mode, payment.amount);
+
+    // 2. Mark original PENDING DEBIT ledger entry as FAILED
+    const linkedTxns = db.getTransactionsByPaymentId(payment.payment_id);
+    linkedTxns.forEach((t) => {
+      if (t.type === 'DEBIT' && t.status === 'PENDING') {
+        db.updateTransaction(t.transaction_id, {
+          status: 'FAILED',
+          failure_reason: 'Clearing switch timed out — auto-rolled back',
+        });
+      }
+    });
+
+    // 3. Record immutable REVERSAL credit transaction
+    db.createTransaction({
+      transaction_id: uuidv4(),
+      payment_id: payment.payment_id,
+      user_id: sender.user_id,
+      type: 'REVERSAL',
+      amount: payment.amount,
+      status: 'SUCCESS',
+      reference_id: `REV-${payment.reference_id}`,
+      failure_reason: reversalReason,
+      created_at: now,
+    });
+
+    // 4. Update pipeline stages to reflect rollback completion
+    const updatedStages = (payment.pipeline_stages || []).map((st) => {
+      if (st.stageNumber === 9) {
+        return {
+          ...st,
+          status: 'FAILED' as const,
+          timestamp: now,
+          detail: 'Beneficiary bank credit ACK timed out — clearing escrow released',
+        };
+      }
+      if (st.stageNumber === 10) {
+        return {
+          ...st,
+          status: 'SUCCESS' as const,
+          timestamp: now,
+          detail: `Saga Auto-Rollback completed: ₹${payment.amount.toFixed(2)} restored to ${payment.payment_mode}`,
+        };
+      }
+      if (st.stageNumber === 11) {
+        return {
+          ...st,
+          status: 'SUCCESS' as const,
+          timestamp: now,
+          detail: 'Auto-rollback & balance restoration notifications dispatched',
+        };
+      }
+      return st;
+    });
+
+    // 5. Update payment status to REVERSED
+    const updatedPayment = db.updatePayment(payment.payment_id, {
+      status: 'REVERSED',
+      reversal_status: 'REVERSED',
+      reversal_reason: reversalReason,
+      failure_reason: 'Stuck in clearing switch — safely auto-rolled back to source',
+      rollback_at: null,
+      pipeline_stages: updatedStages,
+    });
+
+    // 6. Send notification
+    await notificationService.sendNotification({
+      userId: sender.user_id,
+      title: 'Payment Auto-Rolled Back',
+      message: `₹${payment.amount.toFixed(2)} was stuck in clearing and has been automatically rolled back to your account. Ref: ${payment.reference_id}`,
+      type: 'PAYMENT_AUTO_ROLLED_BACK',
+      metadata: { paymentId: payment.payment_id, referenceId: payment.reference_id, amount: payment.amount },
+    });
+
+    // 7. Emit real-time updates
+    this.emitSenderBalance(sender.user_id);
+    const receipt = this.buildReceiptFromPayment(updatedPayment);
+    socketService.emitToUser(sender.user_id, 'payment_status_updated', receipt);
+    socketService.emitToUser(sender.user_id, 'transaction_created', receipt);
+    socketService.emitToAdmin('admin_payment_stream', updatedPayment);
+
+    auditService.log({
+      eventType: 'PAYMENT_AUTO_ROLLED_BACK',
+      actorId: 'SYSTEM',
+      actorName: 'Saga Rollback Engine',
+      actorRole: 'admin',
+      targetResource: `PAYMENT:${payment.payment_id}`,
+      action: 'AUTO_ROLLBACK_STUCK_PAYMENT',
+      details: {
+        referenceId: payment.reference_id,
+        amount: payment.amount,
+        sender: sender.email,
+        reason: reversalReason,
+      },
+    });
+
+    logger.info(`[PaymentService] Auto-rollback completed for stuck payment ${payment.reference_id}`);
+    return receipt;
+  }
+
+  /**
    * Controlled Reversal Mechanism: Reverses a debited transaction if credit failed or requested
    */
   public async reverseTransaction(params: {
@@ -636,6 +1022,19 @@ export class PaymentService {
       throw { statusCode: 400, message: 'Transaction has already been reversed' };
     }
 
+    if (payment.status === 'FAILED') {
+      throw { statusCode: 400, message: 'Failed transactions were never debited and cannot be reversed' };
+    }
+
+    // If payment is stuck in PENDING, cancel pending auto-rollback timer and execute rollback cleanly
+    if (payment.status === 'PENDING') {
+      const rolledBack = await this.executeAutoRollback(
+        payment.payment_id,
+        params.reason || 'Manual reversal triggered while payment was pending in clearing'
+      );
+      return rolledBack!;
+    }
+
     const sender = db.findUserById(payment.sender_id);
     if (!sender) {
       throw { statusCode: 404, message: 'Original sender not found' };
@@ -644,16 +1043,7 @@ export class PaymentService {
     const reversalReason = params.reason || 'Controlled gateway reversal due to incomplete settlement';
 
     // 1. Credit funds back to sender
-    if (payment.payment_mode === 'WALLET') {
-      db.updateWalletBalance(sender.user_id, payment.amount);
-    } else {
-      const primaryAcc = db.getPrimaryBankAccount(sender.user_id);
-      if (primaryAcc) {
-        db.updateBankAccountBalance(primaryAcc.account_id, payment.amount);
-      } else {
-        db.updateWalletBalance(sender.user_id, payment.amount);
-      }
-    }
+    this.creditSenderSource(sender.user_id, payment.payment_mode, payment.amount);
 
     // 2. If receiver was credited in P2P, debit them
     if (payment.receiver_id) {
@@ -678,7 +1068,7 @@ export class PaymentService {
     });
 
     // 4. Create ledger reversal transaction
-    const reversalTxn = db.createTransaction({
+    db.createTransaction({
       transaction_id: uuidv4(),
       payment_id: payment.payment_id,
       user_id: sender.user_id,
@@ -700,14 +1090,9 @@ export class PaymentService {
     });
 
     // 6. Real-time updates
-    const updatedWallet = db.getWalletByUserId(sender.user_id);
-    const updatedBank = db.getPrimaryBankAccount(sender.user_id);
-
-    socketService.emitToUser(sender.user_id, 'balance_updated', {
-      userId: sender.user_id,
-      walletBalance: updatedWallet?.balance ?? 0,
-      bankBalance: updatedBank?.balance ?? 0,
-    });
+    this.emitSenderBalance(sender.user_id);
+    const updatedReceipt = this.buildReceiptFromPayment(db.findPaymentById(payment.payment_id)!);
+    socketService.emitToUser(sender.user_id, 'payment_status_updated', updatedReceipt);
 
     auditService.log({
       eventType: 'PAYMENT_REVERSED',
@@ -719,13 +1104,15 @@ export class PaymentService {
       details: { referenceId: payment.reference_id, amount: payment.amount, reason: reversalReason },
     });
 
-    return this.buildReceiptFromPayment(db.findPaymentById(payment.payment_id)!);
+    return updatedReceipt;
   }
 
   /**
    * Safe Reconciliation for Uncertain / Pending Transactions
    */
   public async reconcilePayment(paymentId: string): Promise<PaymentReceipt> {
+    this.clearRollbackTimers(paymentId);
+
     const payment = db.findPaymentById(paymentId);
     if (!payment) {
       throw { statusCode: 404, message: 'Payment not found' };
@@ -735,7 +1122,16 @@ export class PaymentService {
       return this.buildReceiptFromPayment(payment);
     }
 
-    // Safely query switch - for simulation, if created > 20s ago resolve to FAILED to prevent phantom debits
+    // If funds were debited into escrow (STUCK_ROLLBACK), execute safe Saga rollback
+    if (payment.simulated_outcome === 'STUCK_ROLLBACK') {
+      const rolledBack = await this.executeAutoRollback(
+        payment.payment_id,
+        'Reconciliation engine confirmed clearing stall and executed safe Saga rollback'
+      );
+      return rolledBack!;
+    }
+
+    // Safely query switch - resolve to FAILED to prevent phantom debits
     const resolvedStatus = 'FAILED';
     const reason = 'Reconciliation determined switch timeout; marked safely as FAILED without balance deduction';
 
@@ -842,10 +1238,26 @@ export class PaymentService {
       simulatorResponse: {
         outcome:
           (payment.simulated_outcome as SimulatorOutcome) ||
-          (payment.status === 'SUCCESS' ? 'APPROVED' : 'DECLINED'),
-        authCode: payment.status === 'SUCCESS' ? `AUTH-${payment.reference_id.slice(-6)}` : 'NONE',
-        responseCode: payment.status === 'SUCCESS' ? '00' : '51',
-        responseMessage: payment.failure_reason || 'Simulated response recorded',
+          (payment.status === 'SUCCESS' ? 'APPROVED' : payment.status === 'PENDING' ? 'STUCK_ROLLBACK' : 'DECLINED'),
+        authCode:
+          payment.status === 'SUCCESS'
+            ? `AUTH-${payment.reference_id.slice(-6)}`
+            : payment.status === 'PENDING' || payment.simulated_outcome === 'STUCK_ROLLBACK'
+            ? `HOLD-${payment.reference_id.slice(-6)}`
+            : 'NONE',
+        responseCode:
+          payment.status === 'SUCCESS'
+            ? '00'
+            : payment.status === 'PENDING'
+            ? '09'
+            : payment.status === 'REVERSED'
+            ? '92'
+            : payment.simulated_outcome === 'TIMEOUT'
+            ? '91'
+            : payment.simulated_outcome === 'BANK_UNAVAILABLE'
+            ? '96'
+            : '51',
+        responseMessage: payment.reversal_reason || payment.failure_reason || 'Simulated response recorded',
         networkTimestamp: payment.created_at,
         simulatedGateway:
           payment.transfer_type === 'INTRA_BANK'
@@ -859,6 +1271,9 @@ export class PaymentService {
       pipelineStages: payment.pipeline_stages || [],
       failureReason: payment.failure_reason,
       reversalStatus: payment.reversal_status,
+      reversalReason: payment.reversal_reason,
+      rollbackEtaMs: payment.rollback_eta_ms,
+      rollbackAt: payment.rollback_at,
       createdAt: payment.created_at,
     };
   }
