@@ -119,8 +119,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     localStorage.setItem('token', data.token);
     setToken(data.token);
     setUser(data.user);
-    if (data.wallet) setWallet(data.wallet);
-    if (data.bankAccount) setBankAccount(data.bankAccount);
+    setWallet(data.wallet || null);
+    setBankAccount(data.bankAccount || null);
+    setBankAccounts(data.bankAccounts || []);
     return data.user;
   };
 
@@ -129,8 +130,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     localStorage.setItem('token', data.token);
     setToken(data.token);
     setUser(data.user);
-    if (data.wallet) setWallet(data.wallet);
-    if (data.bankAccount) setBankAccount(data.bankAccount);
+    setWallet(data.wallet || null);
+    setBankAccount(data.bankAccount || null);
+    setBankAccounts(data.bankAccounts || []);
     return data.user;
   };
 
@@ -148,9 +150,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const data = await api.getMe();
       setUser(data.user);
-      if (data.wallet) setWallet(data.wallet);
-      if (data.bankAccount) setBankAccount(data.bankAccount);
-      if (data.bankAccounts) setBankAccounts(data.bankAccounts);
+      setWallet(data.wallet || null);
+      setBankAccount(data.bankAccount || null);
+      setBankAccounts(data.bankAccounts || []);
     } catch (err) {
       console.error('Failed to refresh profile', err);
     }

@@ -69,6 +69,11 @@ export default function NotificationsPage() {
       case 'PAYMENT_SUCCESS':
       case 'PAYMENT_RECEIVED':
         return <CheckCircle className="w-5 h-5 text-emerald-600" />;
+      case 'PAYMENT_PENDING':
+        return <Clock className="w-5 h-5 text-amber-600 animate-spin" style={{ animationDuration: '4s' }} />;
+      case 'PAYMENT_AUTO_ROLLED_BACK':
+      case 'REVERSAL_PROCESSED':
+        return <RotateCcw className="w-5 h-5 text-purple-600" />;
       case 'PAYMENT_FAILED':
         return <XCircle className="w-5 h-5 text-rose-600" />;
       case 'REFUND_SUCCESS':
