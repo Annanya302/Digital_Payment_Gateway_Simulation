@@ -1,4 +1,4 @@
-export type UserRole = 'customer' | 'admin';
+export type UserRole = 'customer' | 'merchant' | 'admin';
 
 export interface User {
   user_id: string;
@@ -6,6 +6,7 @@ export interface User {
   email: string;
   mobile: string;
   role: UserRole;
+  merchant_id?: string;
   status: 'active' | 'inactive' | 'suspended';
   created_at: string;
 }
@@ -58,12 +59,14 @@ export interface Merchant {
   upi_id: string;
   category: string;
   bank_code?: BankCode;
+  balance?: number;
   status: 'active' | 'inactive';
 }
 
 export type PaymentMode = 'WALLET' | 'UPI' | 'CARD' | 'NET_BANKING';
 export type PaymentStatus = 'PENDING' | 'SUCCESS' | 'FAILED' | 'REVERSED';
-export type SimulatorOutcome = 'APPROVED' | 'DECLINED' | 'TIMEOUT' | 'BANK_UNAVAILABLE';
+export type SimulatorOutcome = 'APPROVED' | 'DECLINED' | 'TIMEOUT' | 'BANK_UNAVAILABLE' | 'STUCK_ROLLBACK';
+export type SimulatorSelection = SimulatorOutcome | 'AUTO' | 'CHAOS';
 
 export interface PipelineStage {
   stageNumber: number;
@@ -113,6 +116,9 @@ export interface PaymentReceipt {
   pipelineStages?: PipelineStage[];
   failureReason?: string | null;
   reversalStatus?: 'NONE' | 'INITIATED' | 'REVERSED';
+  reversalReason?: string | null;
+  rollbackEtaMs?: number | null;
+  rollbackAt?: string | null;
   createdAt: string;
 }
 
@@ -134,12 +140,23 @@ export interface RefundItem {
   refund_id: string;
   original_payment_id: string;
   user_id: string;
+  approver_user_id: string;
+  merchant_id?: string;
   amount: number;
+  payment_mode?: PaymentMode;
   status: 'PENDING' | 'SUCCESS' | 'FAILED' | 'REJECTED';
   reason: string;
   reference_id: string;
   failure_reason?: string | null;
+  response_reason?: string | null;
+  resolved_at?: string;
   created_at: string;
+}
+
+export interface RefundInboxItem extends RefundItem {
+  requester_name: string;
+  payment_reference: string;
+  merchant_name?: string;
 }
 
 export interface NotificationItem {
