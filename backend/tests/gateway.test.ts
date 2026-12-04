@@ -420,10 +420,324 @@ describe('PaySim Multi-Bank Payment Gateway Test Suite', () => {
         .set('Authorization', `Bearer ${alexToken}`);
       expect(walletRes.body.data.balance).toBe(25000);
     });
+
+    it('15. should put STUCK_ROLLBACK payment into PENDING escrow hold and auto-rollback in real time', async () => {
+      // 1. Trigger STUCK_ROLLBACK with fast 350ms rollback timer
+      const res = await request(app)
+        .post('/api/payments/send')
+        .set('Authorization', `Bearer ${alexToken}`)
+        .send({
+          receiverIdentifier: 'priya@example.com',
+          amount: 1200,
+          paymentMode: 'WALLET',
+          pin: '1234',
+          simulatedOutcome: 'STUCK_ROLLBACK',
+          rollbackDelayMs: 350,
+          simulateDelayMs: 50,
+        });
+
+      expect(res.status).toBe(202);
+      expect(res.body.success).toBe(true);
+      expect(res.body.data.status).toBe('PENDING');
+      expect(res.body.data.simulatorResponse.outcome).toBe('STUCK_ROLLBACK');
+      expect(res.body.data.reversalStatus).toBe('INITIATED');
+      expect(res.body.data.rollbackEtaMs).toBe(350);
+
+      const paymentId = res.body.data.paymentId;
+
+      // 2. While PENDING, sender wallet is debited (escrow hold) and receiver is NOT credited
+      const alexDuringPending = await request(app)
+        .get('/api/wallet')
+        .set('Authorization', `Bearer ${alexToken}`);
+      expect(alexDuringPending.body.data.balance).toBe(23800); // 25000 - 1200
+
+      const priyaDuringPending = await request(app)
+        .get('/api/wallet')
+        .set('Authorization', `Bearer ${priyaToken}`);
+      expect(priyaDuringPending.body.data.balance).toBe(18500); // unchanged
+
+      // 3. Wait for automatic Saga rollback timer to fire
+      await new Promise((resolve) => setTimeout(resolve, 500));
+
+      // 4. Verify payment transitioned to REVERSED and funds were restored
+      const statusRes = await request(app)
+        .get(`/api/payments/${paymentId}`)
+        .set('Authorization', `Bearer ${alexToken}`);
+
+      expect(statusRes.status).toBe(200);
+      expect(statusRes.body.data.status).toBe('REVERSED');
+      expect(statusRes.body.data.reversalStatus).toBe('REVERSED');
+
+      const alexAfterRollback = await request(app)
+        .get('/api/wallet')
+        .set('Authorization', `Bearer ${alexToken}`);
+      expect(alexAfterRollback.body.data.balance).toBe(25000);
+    });
+
+    it('16. should trigger STUCK_ROLLBACK via .05 amount trigger for merchant payment and support manual reversal while pending', async () => {
+      const res = await request(app)
+        .post('/api/payments/merchant')
+        .set('Authorization', `Bearer ${alexToken}`)
+        .send({
+          merchantId: '20000000-0000-0000-0000-000000000002', // Swiggy Foods
+          amount: 500.05, // .05 triggers STUCK_ROLLBACK
+          paymentMode: 'WALLET',
+          pin: '1234',
+          rollbackDelayMs: 5000,
+          simulateDelayMs: 50,
+        });
+
+      expect(res.status).toBe(202);
+      expect(res.body.data.status).toBe('PENDING');
+      const paymentId = res.body.data.paymentId;
+
+      // Immediately trigger manual reversal while stuck in PENDING
+      const revRes = await request(app)
+        .post(`/api/payments/${paymentId}/reverse`)
+        .set('Authorization', `Bearer ${alexToken}`)
+        .send({ reason: 'User cancelled stuck payment' });
+
+      expect(revRes.status).toBe(200);
+      expect(revRes.body.data.status).toBe('REVERSED');
+
+      const alexWallet = await request(app)
+        .get('/api/wallet')
+        .set('Authorization', `Bearer ${alexToken}`);
+      expect(alexWallet.body.data.balance).toBe(25000);
+    });
   });
 
   // ============================================================================
-  // 4. ADMIN ACCESS RESTRICTIONS & REAL-TIME ANALYTICS
+  // 4. REFUND MANAGEMENT
+  // ============================================================================
+  describe('Refund Management', () => {
+    let alexToken: string;
+
+    beforeEach(async () => {
+      const login = await request(app)
+        .post('/api/auth/login')
+        .send({ email: 'alex@example.com', password: 'Password123!' });
+      alexToken = login.body.data.token;
+    });
+
+    it('should wait for merchant approval before returning a partial card refund to its source', async () => {
+      const accountsRes = await request(app)
+        .get('/api/banks/accounts')
+        .set('Authorization', `Bearer ${alexToken}`);
+      const sourceAccount = accountsRes.body.data[0];
+      const startingBalance = sourceAccount.balance;
+
+      const paymentRes = await request(app)
+        .post('/api/payments/merchant')
+        .set('Authorization', `Bearer ${alexToken}`)
+        .send({
+          merchantId: '20000000-0000-0000-0000-000000000001',
+          amount: 2000,
+          paymentMode: 'CARD',
+          pin: '1234',
+          cardDetails: {
+            cardNumber: '4111111111111111',
+            expiry: '12/28',
+            cvv: '123',
+          },
+        });
+
+      expect(paymentRes.status).toBe(200);
+      expect(paymentRes.body.data.status).toBe('SUCCESS');
+      const paymentId = paymentRes.body.data.paymentId;
+
+      const refundRes = await request(app)
+        .post('/api/refunds')
+        .set('Authorization', `Bearer ${alexToken}`)
+        .send({ paymentId, amount: 500, reason: 'Partial card refund' });
+
+      expect(refundRes.status).toBe(201);
+      expect(refundRes.body.data.refund.amount).toBe(500);
+      expect(refundRes.body.data.refund.payment_mode).toBe('CARD');
+      expect(refundRes.body.data.refund.status).toBe('PENDING');
+
+      const balanceWhilePending = await request(app)
+        .get('/api/banks/accounts')
+        .set('Authorization', `Bearer ${alexToken}`);
+      expect(balanceWhilePending.body.data[0].balance).toBe(startingBalance - 2000);
+
+      const merchantLogin = await request(app)
+        .post('/api/auth/login')
+        .send({ email: 'amazon.merchant@example.com', password: 'Password123!' });
+      expect(merchantLogin.status).toBe(200);
+      expect(merchantLogin.body.data.user.role).toBe('merchant');
+      const merchantToken = merchantLogin.body.data.token;
+      const merchantWallet = await request(app)
+        .get('/api/wallet')
+        .set('Authorization', `Bearer ${merchantToken}`);
+      expect(merchantWallet.status).toBe(403);
+
+      const inbox = await request(app)
+        .get('/api/refunds/inbox')
+        .set('Authorization', `Bearer ${merchantToken}`);
+      expect(inbox.status).toBe(200);
+      expect(inbox.body.data).toContainEqual(
+        expect.objectContaining({ refund_id: refundRes.body.data.refund.refund_id, status: 'PENDING' })
+      );
+
+      const approval = await request(app)
+        .post(`/api/refunds/${refundRes.body.data.refund.refund_id}/approve`)
+        .set('Authorization', `Bearer ${merchantToken}`)
+        .send({});
+      expect(approval.status).toBe(200);
+      expect(approval.body.data.refund.status).toBe('SUCCESS');
+
+      const duplicateApproval = await request(app)
+        .post(`/api/refunds/${refundRes.body.data.refund.refund_id}/approve`)
+        .set('Authorization', `Bearer ${merchantToken}`)
+        .send({});
+      expect(duplicateApproval.status).toBe(409);
+
+      const balanceAfterApproval = await request(app)
+        .get('/api/banks/accounts')
+        .set('Authorization', `Bearer ${alexToken}`);
+      expect(balanceAfterApproval.body.data[0].balance).toBe(startingBalance - 1500);
+
+      const merchantAccounts = await request(app)
+        .get('/api/payments/merchants')
+        .set('Authorization', `Bearer ${merchantToken}`);
+      expect(merchantAccounts.body.data).toContainEqual(
+        expect.objectContaining({ merchant_id: '20000000-0000-0000-0000-000000000001', balance: 1500 })
+      );
+
+      const refundHistory = await request(app)
+        .get('/api/refunds')
+        .set('Authorization', `Bearer ${alexToken}`);
+      expect(refundHistory.body.data).toContainEqual(
+        expect.objectContaining({ original_payment_id: paymentId, amount: 500, payment_mode: 'CARD' })
+      );
+
+      const refundTransaction = await request(app)
+        .get('/api/transactions?status=SUCCESS&type=REFUND')
+        .set('Authorization', `Bearer ${alexToken}`);
+      expect(refundTransaction.body.data.transactions).toContainEqual(
+        expect.objectContaining({ payment_id: paymentId, amount: 500, paymentMode: 'CARD' })
+      );
+
+      const excessRefundRes = await request(app)
+        .post('/api/refunds')
+        .set('Authorization', `Bearer ${alexToken}`)
+        .send({ paymentId, amount: 1501, reason: 'Check remaining refundable amount' });
+
+      expect(excessRefundRes.status).toBe(400);
+      expect(excessRefundRes.body.message).toContain('₹1500.00');
+    });
+
+    it('should let only the P2P recipient approve a refund and move funds on approval', async () => {
+      const priyaLogin = await request(app)
+        .post('/api/auth/login')
+        .send({ email: 'priya@example.com', password: 'Password123!' });
+      const rohitLogin = await request(app)
+        .post('/api/auth/login')
+        .send({ email: 'rohit@example.com', password: 'Password123!' });
+      const priyaToken = priyaLogin.body.data.token;
+      const rohitToken = rohitLogin.body.data.token;
+
+      const payment = await request(app)
+        .post('/api/payments/send')
+        .set('Authorization', `Bearer ${alexToken}`)
+        .send({
+          receiverIdentifier: 'priya@example.com',
+          amount: 1000,
+          paymentMode: 'WALLET',
+          pin: '1234',
+        });
+      expect(payment.status).toBe(200);
+
+      const requestRefund = await request(app)
+        .post('/api/refunds')
+        .set('Authorization', `Bearer ${alexToken}`)
+        .send({ paymentId: payment.body.data.paymentId, amount: 400, reason: 'Partial transfer refund' });
+      expect(requestRefund.status).toBe(201);
+      expect(requestRefund.body.data.refund.status).toBe('PENDING');
+
+      const alexWalletWhilePending = await request(app)
+        .get('/api/wallet')
+        .set('Authorization', `Bearer ${alexToken}`);
+      const priyaWalletWhilePending = await request(app)
+        .get('/api/wallet')
+        .set('Authorization', `Bearer ${priyaToken}`);
+      expect(alexWalletWhilePending.body.data.balance).toBe(24000);
+      expect(priyaWalletWhilePending.body.data.balance).toBe(19500);
+
+      const overReservedRequest = await request(app)
+        .post('/api/refunds')
+        .set('Authorization', `Bearer ${alexToken}`)
+        .send({ paymentId: payment.body.data.paymentId, amount: 601, reason: 'Excess reservation' });
+      expect(overReservedRequest.status).toBe(400);
+      expect(overReservedRequest.body.message).toContain('₹600.00');
+
+      const unauthorizedApproval = await request(app)
+        .post(`/api/refunds/${requestRefund.body.data.refund.refund_id}/approve`)
+        .set('Authorization', `Bearer ${rohitToken}`)
+        .send({});
+      expect(unauthorizedApproval.status).toBe(403);
+
+      const approved = await request(app)
+        .post(`/api/refunds/${requestRefund.body.data.refund.refund_id}/approve`)
+        .set('Authorization', `Bearer ${priyaToken}`)
+        .send({});
+      expect(approved.status).toBe(200);
+      expect(approved.body.data.refund.status).toBe('SUCCESS');
+
+      const alexWallet = await request(app)
+        .get('/api/wallet')
+        .set('Authorization', `Bearer ${alexToken}`);
+      const priyaWallet = await request(app)
+        .get('/api/wallet')
+        .set('Authorization', `Bearer ${priyaToken}`);
+      expect(alexWallet.body.data.balance).toBe(24400);
+      expect(priyaWallet.body.data.balance).toBe(19100);
+    });
+
+    it('should release a refund reservation after the recipient declines it without moving funds', async () => {
+      const priyaLogin = await request(app)
+        .post('/api/auth/login')
+        .send({ email: 'priya@example.com', password: 'Password123!' });
+      const priyaToken = priyaLogin.body.data.token;
+
+      const payment = await request(app)
+        .post('/api/payments/send')
+        .set('Authorization', `Bearer ${alexToken}`)
+        .send({
+          receiverIdentifier: 'priya@example.com',
+          amount: 600,
+          paymentMode: 'WALLET',
+          pin: '1234',
+        });
+      const requested = await request(app)
+        .post('/api/refunds')
+        .set('Authorization', `Bearer ${alexToken}`)
+        .send({ paymentId: payment.body.data.paymentId, amount: 600, reason: 'Declined refund request' });
+
+      const declined = await request(app)
+        .post(`/api/refunds/${requested.body.data.refund.refund_id}/reject`)
+        .set('Authorization', `Bearer ${priyaToken}`)
+        .send({ reason: 'Order completed' });
+      expect(declined.status).toBe(200);
+      expect(declined.body.data.refund.status).toBe('REJECTED');
+
+      const retryRequest = await request(app)
+        .post('/api/refunds')
+        .set('Authorization', `Bearer ${alexToken}`)
+        .send({ paymentId: payment.body.data.paymentId, amount: 600, reason: 'Retry after decline' });
+      expect(retryRequest.status).toBe(201);
+      expect(retryRequest.body.data.refund.status).toBe('PENDING');
+
+      const refundTransactions = await request(app)
+        .get('/api/transactions?status=SUCCESS&type=REFUND')
+        .set('Authorization', `Bearer ${alexToken}`);
+      expect(refundTransactions.body.data.transactions).toHaveLength(0);
+    });
+  });
+
+  // ============================================================================
+  // 5. ADMIN ACCESS RESTRICTIONS & REAL-TIME ANALYTICS
   // ============================================================================
   describe('Admin Access Restrictions & Analytics', () => {
     let adminToken: string;
