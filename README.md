@@ -64,7 +64,7 @@ Traditional educational projects often stop at static UI mockups or simple CRUD 
 ### Testing & Quality Assurance
 - **Test Runner:** Vitest
 - **HTTP Assertion:** Supertest
-- **Test Coverage:** 23 Comprehensive automated tests covering Authentication, Wallet, Payment Engine, Bank Simulator, Refunds, and RBAC isolation.
+- **Test Coverage:** 28 automated tests covering Authentication, Wallet, Payment Engine, Bank Simulator, receiver-approved refunds, and RBAC isolation.
 
 ---
 
@@ -103,7 +103,7 @@ The payment engine delegates authorization to an independent **Bank Simulator** 
 
 ### Interactive Simulator Controls
 Developers and evaluators can deterministically trigger any outcome:
-- **UI Control Panel:** Toggle between **Auto**, **Force Approved**, **Force Declined**, and **Force Timeout** on the Send Money and Pay Merchant pages.
+- **Payment Simulation:** Choose a **Normal Payment** or **Simulate Timeout** on the Simulation Lab, Send Money, and Pay Merchant pages.
 - **Amount Triggers:**
   - Any amount ending in `.02` (e.g. `₹100.02`) triggers **DECLINED**.
   - Any amount ending in `.03` (e.g. `₹100.03`) triggers **TIMEOUT**.
@@ -119,9 +119,13 @@ Developers and evaluators can deterministically trigger any outcome:
 | **Customer (Alex)** | `alex@example.com` | `Password123!` | `1234` | ₹25,000.00 | Send money, pay merchants, refunds |
 | **Customer (Priya)** | `priya@example.com` | `Password123!` | `1234` | ₹18,500.00 | Receive money, P2P transfers |
 | **Customer (Rohit)** | `rohit@example.com` | `Password123!` | `1234` | ₹5,000.00 | Receive money, P2P transfers |
-| **Admin** | `admin@paymentgateway.com` | `AdminPass123!` | `1234` | ₹100,000.00 | Global monitoring, audit, user directory |
+| **Merchant (Amazon)** | `amazon.merchant@example.com` | `Password123!` | — | — | Review and approve Amazon refund requests |
+| **Admin** | `admin@paymentgateway.com` | `AdminPass123!` | `1234` | — | Global monitoring, audit, user directory |
 
 *Demo 1-click autofill buttons are built into the Login screen for rapid testing.*
+*Other merchant logins use `swiggy.merchant@example.com`, `flipkart.merchant@example.com`, `netflix.merchant@example.com`, and `uber.merchant@example.com`; each uses `Password123!`.*
+
+Refunds remain **PENDING** until the payment recipient approves them. Customers see requests they received in Refund Center; merchant accounts use the Refund Approval Inbox. Pending amounts reserve the remaining refundable balance, and approval returns funds from the recipient's account to the original payment source.
 
 ---
 
@@ -151,7 +155,7 @@ Digital_Payment_Gateway_Simulation/
 │   │   ├── utils/                   # JWT, Bcrypt, ID generator, Logger
 │   │   └── validators/              # Zod input validation schemas
 │   └── tests/
-│       └── gateway.test.ts          # 23 automated integration tests
+│       └── gateway.test.ts          # 28 automated integration tests
 │
 ├── frontend/                        # Next.js 14 Web Application
 │   ├── package.json                 # Frontend dependencies & scripts
@@ -268,7 +272,7 @@ npm run dev
 
 ## 10. Automated Testing & Verification
 
-The test suite runs using Vitest and Supertest against the Express API, testing 23 distinct scenarios:
+The test suite runs using Vitest and Supertest against the Express API, testing 28 scenarios:
 
 ```bash
 cd backend
@@ -277,39 +281,16 @@ npm test
 
 ### Test Results Summary:
 ```text
- ✓ tests/gateway.test.ts (23 tests)
-   ✓ Digital Payment Gateway Simulation Test Suite (23)
-     ✓ Authentication Module (5)
-       ✓ should successfully register a new customer and assign a funded wallet
-       ✓ should reject registration with duplicate email
-       ✓ should successfully login with valid credentials
-       ✓ should reject login with invalid password
-       ✓ should block unauthorized access to protected endpoints without token
-     ✓ Wallet Management Module (3)
-       ✓ should view wallet balance and active status
-       ✓ should reject top-up with zero or negative amount
-       ✓ should successfully top-up wallet balance
-     ✓ Payment Processing Module (10)
-       ✓ should process a successful P2P wallet payment (Alex -> Priya)
-       ✓ should process a successful simulated UPI payment
-       ✓ should reject payment with invalid simulated PIN without debit
-       ✓ should reject payment to non-existent receiver
-       ✓ should reject payment when wallet has insufficient balance
-       ✓ should reject payment exceeding single transaction limit (> 25000)
-       ✓ should handle simulator DECLINED outcome properly and record failure reason
-       ✓ should handle simulator TIMEOUT outcome safely without debiting
-       ✓ should prevent duplicate payments using Idempotency-Key
-       ✓ should process merchant payment successfully
-     ✓ Refund Management Module (3)
-       ✓ should process a valid full refund and restore wallet balance
-       ✓ should reject refund exceeding the original transaction amount
-       ✓ should reject duplicate refund when already fully refunded
-     ✓ Authorization and Tenant Isolation (2)
-       ✓ should prevent standard customer from accessing admin dashboard APIs
-       ✓ should allow administrator to access admin dashboard APIs
+ ✓ tests/gateway.test.ts (28 tests)
+   ✓ User Account System & Authentication (5)
+   ✓ Wallet & Bank Account Management (4)
+   ✓ Payment Processing Pipeline & Bank Rails (12)
+   ✓ Refund Management (3)
+     ✓ receiver approval, rejection, pending reservation, and partial card refunds
+   ✓ Admin Access Restrictions & Real-Time Analytics (4)
 
 Test Files  1 passed (1)
-     Tests  23 passed (23)
+     Tests  28 passed (28)
 ```
 
 ---
