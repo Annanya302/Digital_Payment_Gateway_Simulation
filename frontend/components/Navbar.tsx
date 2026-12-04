@@ -65,6 +65,8 @@ export default function Navbar() {
   };
 
   const isAdmin = user?.role === 'admin';
+  const isMerchant = user?.role === 'merchant';
+  const homeHref = isAdmin ? '/admin' : isMerchant ? '/merchant/refunds' : user ? '/dashboard' : '/';
 
   return (
     <header className="sticky top-0 z-40 bg-white border-b border-slate-200 shadow-sm no-print">
@@ -72,7 +74,7 @@ export default function Navbar() {
         <div className="flex items-center justify-between h-16">
           {/* Brand Logo */}
           <div className="flex items-center gap-3">
-            <Link href={isAdmin ? '/admin' : user ? '/dashboard' : '/'} className="flex items-center gap-2.5">
+            <Link href={homeHref} className="flex items-center gap-2.5">
               <div className="w-10 h-10 rounded-xl bg-indigo-600 flex items-center justify-center text-white shadow-md shadow-indigo-200">
                 <CreditCard className="w-5 h-5" />
               </div>
@@ -92,7 +94,7 @@ export default function Navbar() {
           {user ? (
             <div className="flex items-center gap-3 md:gap-4">
               {/* Customer Only: Wallet Balance Pill & Bank Badge */}
-              {!isAdmin && (
+              {user.role === 'customer' && (
                 <>
                   {bankAccount && (
                     <div className="hidden lg:flex items-center gap-1.5 px-3 py-1 bg-blue-50 border border-blue-200 rounded-full text-xs font-semibold text-blue-800">
@@ -116,6 +118,13 @@ export default function Navbar() {
                 <span className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1 bg-amber-100 border border-amber-200 rounded-full text-xs font-bold text-amber-800">
                   <ShieldCheck className="w-3.5 h-3.5 text-amber-600" />
                   <span>Admin Telemetry Mode</span>
+                </span>
+              )}
+
+              {isMerchant && (
+                <span className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1 bg-emerald-100 border border-emerald-200 rounded-full text-xs font-bold text-emerald-800">
+                  <Building2 className="w-3.5 h-3.5 text-emerald-600" />
+                  <span>Merchant Portal</span>
                 </span>
               )}
 
@@ -234,7 +243,7 @@ export default function Navbar() {
       {/* Mobile Drawer Menu */}
       {mobileMenuOpen && user && (
         <div className="md:hidden border-t border-slate-200 bg-white px-4 py-3 space-y-1">
-          {!isAdmin ? (
+          {user.role === 'customer' ? (
             <>
               <Link
                 href="/dashboard"
@@ -242,6 +251,13 @@ export default function Navbar() {
                 className="block px-3 py-2 rounded-lg text-sm font-medium text-slate-700 hover:bg-slate-100"
               >
                 Dashboard
+              </Link>
+              <Link
+                href="/simulator"
+                onClick={() => setMobileMenuOpen(false)}
+                className="block px-3 py-2 rounded-lg text-sm font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100"
+              >
+                Simulation Lab
               </Link>
               <Link
                 href="/wallet"
@@ -286,6 +302,14 @@ export default function Navbar() {
                 Notifications
               </Link>
             </>
+          ) : isMerchant ? (
+            <Link
+              href="/merchant/refunds"
+              onClick={() => setMobileMenuOpen(false)}
+              className="block px-3 py-2 rounded-lg text-sm font-semibold text-emerald-700 bg-emerald-50"
+            >
+              Refund Approvals
+            </Link>
           ) : (
             <>
               <Link
