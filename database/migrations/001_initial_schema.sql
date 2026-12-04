@@ -15,7 +15,7 @@ CREATE TABLE IF NOT EXISTS users (
     mobile VARCHAR(20) NOT NULL UNIQUE,
     password_hash VARCHAR(255) NOT NULL,
     pin_hash VARCHAR(255) NOT NULL,
-    role VARCHAR(20) NOT NULL DEFAULT 'customer' CHECK (role IN ('customer', 'admin')),
+    role VARCHAR(20) NOT NULL DEFAULT 'customer' CHECK (role IN ('customer', 'merchant', 'admin')),
     status VARCHAR(20) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive', 'suspended')),
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -24,6 +24,8 @@ CREATE TABLE IF NOT EXISTS users (
 CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
 CREATE INDEX IF NOT EXISTS idx_users_mobile ON users(mobile);
 CREATE INDEX IF NOT EXISTS idx_users_role ON users(role);
+ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
+ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (role IN ('customer', 'merchant', 'admin'));
 
 -- ------------------------------------------------------------------------------
 -- 2. BANKS TABLE (SIMULATED CORE BANKING SYSTEMS)
@@ -89,11 +91,14 @@ CREATE TABLE IF NOT EXISTS merchants (
     upi_id VARCHAR(100) NOT NULL UNIQUE,
     category VARCHAR(50) NOT NULL DEFAULT 'E-Commerce',
     bank_code VARCHAR(10) DEFAULT 'HDFC',
+    balance NUMERIC(14, 2) NOT NULL DEFAULT 0.00 CHECK (balance >= 0.00),
     status VARCHAR(20) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 CREATE INDEX IF NOT EXISTS idx_merchants_upi ON merchants(upi_id);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS merchant_id UUID REFERENCES merchants(merchant_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_merchant_id ON users(merchant_id) WHERE merchant_id IS NOT NULL;
 
 -- ------------------------------------------------------------------------------
 -- 6. PAYMENTS TABLE
@@ -152,13 +157,18 @@ CREATE TABLE IF NOT EXISTS refunds (
     refund_id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     original_payment_id UUID NOT NULL REFERENCES payments(payment_id),
     user_id UUID NOT NULL REFERENCES users(user_id),
+    approver_user_id UUID NOT NULL REFERENCES users(user_id),
     amount NUMERIC(14, 2) NOT NULL CHECK (amount > 0.00),
+    payment_mode VARCHAR(20) CHECK (payment_mode IN ('WALLET', 'UPI', 'CARD', 'NET_BANKING')),
     status VARCHAR(20) NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'SUCCESS', 'FAILED', 'REJECTED')),
     reason TEXT NOT NULL,
     reference_id VARCHAR(50) NOT NULL UNIQUE,
     failure_reason TEXT,
+    response_reason TEXT,
+    resolved_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+CREATE INDEX IF NOT EXISTS idx_refunds_approver_status ON refunds(approver_user_id, status);
 
 -- ------------------------------------------------------------------------------
 -- 9. NOTIFICATIONS TABLE

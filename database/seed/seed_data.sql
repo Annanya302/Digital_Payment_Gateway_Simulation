@@ -98,11 +98,21 @@ ON CONFLICT (user_id) DO NOTHING;
 -- ------------------------------------------------------------------------------
 -- 5. SEED MERCHANTS
 -- ------------------------------------------------------------------------------
-INSERT INTO merchants (merchant_id, name, upi_id, category, bank_code, status)
+INSERT INTO merchants (merchant_id, name, upi_id, category, bank_code, balance, status)
 VALUES
-    ('20000000-0000-0000-0000-000000000001', 'Amazon India', 'amazonpay@upi', 'E-Commerce', 'HDFC', 'active'),
-    ('20000000-0000-0000-0000-000000000002', 'Swiggy Foods', 'swiggy@upi', 'Food & Dining', 'ICICI', 'active'),
-    ('20000000-0000-0000-0000-000000000003', 'Flipkart Shopping', 'flipkart@upi', 'E-Commerce', 'AXIS', 'active'),
-    ('20000000-0000-0000-0000-000000000004', 'Netflix Entertainment', 'netflix@upi', 'Entertainment', 'SBI', 'active'),
-    ('20000000-0000-0000-0000-000000000005', 'Uber India Mobility', 'uber@upi', 'Travel & Transit', 'PNB', 'active')
+    ('20000000-0000-0000-0000-000000000001', 'Amazon India', 'amazonpay@upi', 'E-Commerce', 'HDFC', 0.00, 'active'),
+    ('20000000-0000-0000-0000-000000000002', 'Swiggy Foods', 'swiggy@upi', 'Food & Dining', 'ICICI', 0.00, 'active'),
+    ('20000000-0000-0000-0000-000000000003', 'Flipkart Shopping', 'flipkart@upi', 'E-Commerce', 'AXIS', 0.00, 'active'),
+    ('20000000-0000-0000-0000-000000000004', 'Netflix Entertainment', 'netflix@upi', 'Entertainment', 'SBI', 0.00, 'active'),
+    ('20000000-0000-0000-0000-000000000005', 'Uber India Mobility', 'uber@upi', 'Travel & Transit', 'PNB', 0.00, 'active')
 ON CONFLICT (upi_id) DO NOTHING;
+
+-- Merchant logins (password for all: Password123!; PIN: 1234)
+INSERT INTO users (user_id, name, email, mobile, password_hash, pin_hash, role, status, merchant_id)
+VALUES
+    ('00000000-0000-0000-0000-000000000005', 'Amazon India Merchant', 'amazon.merchant@example.com', '+919876543214', '$2b$10$/yfPfVO3JbWBVbw8lj.p0.o/VMvM4Mb9emBAkjme3qw1vrBi/P2xC', '$2b$10$pgYwrwN1uaKa7UP1dmnnEuuzUaUMf1ZxAm57QhrHpOhC2nWGl.el.', 'merchant', 'active', '20000000-0000-0000-0000-000000000001'),
+    ('00000000-0000-0000-0000-000000000006', 'Swiggy Foods Merchant', 'swiggy.merchant@example.com', '+919876543215', '$2b$10$/yfPfVO3JbWBVbw8lj.p0.o/VMvM4Mb9emBAkjme3qw1vrBi/P2xC', '$2b$10$pgYwrwN1uaKa7UP1dmnnEuuzUaUMf1ZxAm57QhrHpOhC2nWGl.el.', 'merchant', 'active', '20000000-0000-0000-0000-000000000002'),
+    ('00000000-0000-0000-0000-000000000007', 'Flipkart Shopping Merchant', 'flipkart.merchant@example.com', '+919876543216', '$2b$10$/yfPfVO3JbWBVbw8lj.p0.o/VMvM4Mb9emBAkjme3qw1vrBi/P2xC', '$2b$10$pgYwrwN1uaKa7UP1dmnnEuuzUaUMf1ZxAm57QhrHpOhC2nWGl.el.', 'merchant', 'active', '20000000-0000-0000-0000-000000000003'),
+    ('00000000-0000-0000-0000-000000000008', 'Netflix Entertainment Merchant', 'netflix.merchant@example.com', '+919876543217', '$2b$10$/yfPfVO3JbWBVbw8lj.p0.o/VMvM4Mb9emBAkjme3qw1vrBi/P2xC', '$2b$10$pgYwrwN1uaKa7UP1dmnnEuuzUaUMf1ZxAm57QhrHpOhC2nWGl.el.', 'merchant', 'active', '20000000-0000-0000-0000-000000000004'),
+    ('00000000-0000-0000-0000-000000000009', 'Uber India Merchant', 'uber.merchant@example.com', '+919876543218', '$2b$10$/yfPfVO3JbWBVbw8lj.p0.o/VMvM4Mb9emBAkjme3qw1vrBi/P2xC', '$2b$10$pgYwrwN1uaKa7UP1dmnnEuuzUaUMf1ZxAm57QhrHpOhC2nWGl.el.', 'merchant', 'active', '20000000-0000-0000-0000-000000000005')
+ON CONFLICT (email) DO NOTHING;
