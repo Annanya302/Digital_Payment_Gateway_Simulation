@@ -49,6 +49,13 @@ export default function LandingPage() {
             <ArrowRight className="w-4 h-4" />
           </Link>
           <Link
+            href="/simulator"
+            className="px-6 py-3.5 bg-slate-900 hover:bg-slate-800 text-white font-bold text-sm rounded-2xl shadow-sm transition-all flex items-center gap-2"
+          >
+            <Activity className="w-4 h-4 text-indigo-400" />
+            <span>Open Simulation Lab</span>
+          </Link>
+          <Link
             href="/register"
             className="px-6 py-3.5 bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 font-bold text-sm rounded-2xl shadow-sm transition-all"
           >

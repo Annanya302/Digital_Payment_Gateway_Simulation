@@ -76,6 +76,17 @@ export default function DashboardPage() {
     }
   }, [socket, user]);
 
+  // Auto-poll dashboard when any recent transaction is stuck in PENDING
+  const hasPendingTxn = transactions.some((t) => t.status === 'PENDING');
+  useEffect(() => {
+    if (!hasPendingTxn) return;
+    const timer = setInterval(async () => {
+      await loadDashboardData();
+      await refreshProfile();
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [hasPendingTxn]);
+
   const loadDashboardData = async () => {
     setIsLoadingTxns(true);
     try {
@@ -294,6 +305,13 @@ export default function DashboardPage() {
 
           <div className="space-y-2 pt-4">
             <Link
+              href="/simulator"
+              className="w-full py-2 px-3 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold flex items-center justify-between transition-colors"
+            >
+              <span>All-in-One Simulation Lab</span>
+              <ChevronRight className="w-4 h-4" />
+            </Link>
+            <Link
               href="/send"
               className="w-full py-2 px-3 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-xl text-xs font-bold flex items-center justify-between transition-colors"
             >
@@ -358,7 +376,8 @@ export default function DashboardPage() {
                 {transactions.map((t) => {
                   const isDebit = t.type === 'DEBIT';
                   const isSuccess = t.status === 'SUCCESS';
-                  const isReversed = t.status === 'REVERSED';
+                  const isPending = t.status === 'PENDING';
+                  const isReversed = t.status === 'REVERSED' || t.type === 'REVERSAL';
 
                   return (
                     <tr key={t.transaction_id} className="hover:bg-slate-50 transition-colors">
@@ -377,7 +396,7 @@ export default function DashboardPage() {
                             t.type === 'CREDIT'
                               ? 'text-emerald-600'
                               : t.type === 'REFUND' || t.type === 'REVERSAL'
-                              ? 'text-amber-600'
+                              ? 'text-purple-600'
                               : 'text-rose-600'
                           }`}
                         >
@@ -397,8 +416,10 @@ export default function DashboardPage() {
                           className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
                             isSuccess
                               ? 'bg-emerald-50 text-emerald-700'
+                              : isPending
+                              ? 'bg-amber-50 text-amber-700 animate-pulse'
                               : isReversed
-                              ? 'bg-amber-50 text-amber-700'
+                              ? 'bg-purple-50 text-purple-700'
                               : 'bg-rose-50 text-rose-700'
                           }`}
                         >
