@@ -24,12 +24,12 @@ VALUES (
     'active'
 ) ON CONFLICT (email) DO NOTHING;
 
--- Customer 1: Alex Rivera
+-- Customer 1: Aarav Mehta
 INSERT INTO users (user_id, name, email, mobile, password_hash, pin_hash, role, status)
 VALUES (
     '00000000-0000-0000-0000-000000000002',
-    'Alex Rivera',
-    'alex@example.com',
+    'Aarav Mehta',
+    'aarav.mehta@example.in',
     '+919876543211',
     '$2b$10$/yfPfVO3JbWBVbw8lj.p0.o/VMvM4Mb9emBAkjme3qw1vrBi/P2xC',
     '$2b$10$pgYwrwN1uaKa7UP1dmnnEuuzUaUMf1ZxAm57QhrHpOhC2nWGl.el.',
@@ -37,12 +37,12 @@ VALUES (
     'active'
 ) ON CONFLICT (email) DO NOTHING;
 
--- Customer 2: Priya Sharma
+-- Customer 2: Ananya Iyer
 INSERT INTO users (user_id, name, email, mobile, password_hash, pin_hash, role, status)
 VALUES (
     '00000000-0000-0000-0000-000000000003',
-    'Priya Sharma',
-    'priya@example.com',
+    'Ananya Iyer',
+    'ananya.iyer@example.in',
     '+919876543212',
     '$2b$10$/yfPfVO3JbWBVbw8lj.p0.o/VMvM4Mb9emBAkjme3qw1vrBi/P2xC',
     '$2b$10$pgYwrwN1uaKa7UP1dmnnEuuzUaUMf1ZxAm57QhrHpOhC2nWGl.el.',
@@ -50,12 +50,12 @@ VALUES (
     'active'
 ) ON CONFLICT (email) DO NOTHING;
 
--- Customer 3: Rohit Verma
+-- Customer 3: Vihaan Kapoor
 INSERT INTO users (user_id, name, email, mobile, password_hash, pin_hash, role, status)
 VALUES (
     '00000000-0000-0000-0000-000000000004',
-    'Rohit Verma',
-    'rohit@example.com',
+    'Vihaan Kapoor',
+    'vihaan.kapoor@example.in',
     '+919876543213',
     '$2b$10$/yfPfVO3JbWBVbw8lj.p0.o/VMvM4Mb9emBAkjme3qw1vrBi/P2xC',
     '$2b$10$pgYwrwN1uaKa7UP1dmnnEuuzUaUMf1ZxAm57QhrHpOhC2nWGl.el.',

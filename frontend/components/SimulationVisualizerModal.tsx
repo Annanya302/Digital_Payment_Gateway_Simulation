@@ -41,7 +41,7 @@ export default function SimulationVisualizerModal({
   onViewReceipt,
   amount = 1500,
   paymentMode = 'UPI',
-  recipient = 'priya@example.com',
+  recipient = 'ananya.iyer@example.in',
   receipt,
   error,
 }: SimulationVisualizerModalProps) {

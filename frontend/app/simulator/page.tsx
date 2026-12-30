@@ -31,7 +31,7 @@ export default function SimulationLabPage() {
   const router = useRouter();
 
   const [flowType, setFlowType] = useState<'P2P' | 'MERCHANT'>('P2P');
-  const [receiverIdentifier, setReceiverIdentifier] = useState('priya@example.com');
+  const [receiverIdentifier, setReceiverIdentifier] = useState('ananya.iyer@example.in');
   const [merchants, setMerchants] = useState<Merchant[]>([]);
   const [selectedMerchantId, setSelectedMerchantId] = useState('');
   const [amount, setAmount] = useState('1200');
@@ -225,10 +225,10 @@ export default function SimulationLabPage() {
           </p>
           <div className="flex justify-center gap-3">
             <Link
-              href="/login?email=alex@example.com"
+              href="/login?email=aarav.mehta@example.in"
               className="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold shadow-sm"
             >
-              Sign In as Alex (Demo)
+              Sign In as Aarav (Demo)
             </Link>
           </div>
         </div>
@@ -345,8 +345,8 @@ export default function SimulationLabPage() {
                   disabled={isSubmitting}
                   className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold bg-slate-50"
                 >
-                  <option value="priya@example.com">Priya Sharma (SBI • priya@example.com)</option>
-                  <option value="rohit@example.com">Rohit Verma (ICICI • rohit@example.com)</option>
+                  <option value="ananya.iyer@example.in">Ananya Iyer (SBI • ananya.iyer@example.in)</option>
+                  <option value="vihaan.kapoor@example.in">Vihaan Kapoor (ICICI • vihaan.kapoor@example.in)</option>
                 </select>
               </div>
             ) : (

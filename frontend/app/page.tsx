@@ -108,22 +108,22 @@ export default function LandingPage() {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200">
             <div className="flex items-center justify-between mb-2">
-              <span className="font-bold text-sm text-slate-900">Customer Account (Alex Rivera)</span>
+              <span className="font-bold text-sm text-slate-900">Customer Account (Aarav Mehta)</span>
               <span className="text-[10px] bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full font-bold">
                 Customer (HDFC)
               </span>
             </div>
             <div className="space-y-1 text-xs text-slate-600">
-              <p>Email: <code className="bg-slate-200 px-1 py-0.5 rounded text-slate-900 font-bold">alex@example.com</code></p>
+              <p>Email: <code className="bg-slate-200 px-1 py-0.5 rounded text-slate-900 font-bold">aarav.mehta@example.in</code></p>
               <p>Password: <code className="bg-slate-200 px-1 py-0.5 rounded text-slate-900 font-bold">Password123!</code></p>
               <p>Transaction PIN: <code className="bg-slate-200 px-1 py-0.5 rounded text-slate-900 font-bold">1234</code></p>
               <p>Simulated Balance: <strong className="text-emerald-700">₹25,000.00</strong> (HDFC Bank: ₹50,000.00)</p>
             </div>
             <Link
-              href="/login?email=alex@example.com"
+              href="/login?email=aarav.mehta@example.in"
               className="mt-3 block text-center py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-semibold transition-colors"
             >
-              Sign In as Alex
+              Sign In as Aarav
             </Link>
           </div>
 
