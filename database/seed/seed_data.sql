@@ -80,9 +80,9 @@ ON CONFLICT (code) DO NOTHING;
 -- ------------------------------------------------------------------------------
 INSERT INTO bank_accounts (account_id, user_id, bank_id, bank_name, bank_code, account_number, ifsc_code, account_type, balance, is_primary, verification_status)
 VALUES
-    ('acc-alex-001',  '00000000-0000-0000-0000-000000000002', 'bank-hdfc-002', 'HDFC Bank',            'HDFC',  'HDFC10098765432', 'HDFC0004567', 'SAVINGS', 50000.00, true, 'VERIFIED'),
-    ('acc-priya-002', '00000000-0000-0000-0000-000000000003', 'bank-sbi-001',  'State Bank of India', 'SBI',   'SBIN10045678901', 'SBIN0001234', 'SAVINGS', 40000.00, true, 'VERIFIED'),
-    ('acc-rohit-003', '00000000-0000-0000-0000-000000000004', 'bank-icici-003', 'ICICI Bank',          'ICICI', 'ICIC10023456789', 'ICIC0007890', 'SAVINGS', 15000.00, true, 'VERIFIED')
+    ('40000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000002', 'bank-hdfc-002', 'HDFC Bank',            'HDFC',  'HDFC10098765432', 'HDFC0004567', 'SAVINGS', 50000.00, true, 'VERIFIED'),
+    ('40000000-0000-0000-0000-000000000002', '00000000-0000-0000-0000-000000000003', 'bank-sbi-001',  'State Bank of India', 'SBI',   'SBIN10045678901', 'SBIN0001234', 'SAVINGS', 40000.00, true, 'VERIFIED'),
+    ('40000000-0000-0000-0000-000000000003', '00000000-0000-0000-0000-000000000004', 'bank-icici-003', 'ICICI Bank',          'ICICI', 'ICIC10023456789', 'ICIC0007890', 'SAVINGS', 15000.00, true, 'VERIFIED')
 ON CONFLICT (account_number) DO NOTHING;
 
 -- ------------------------------------------------------------------------------

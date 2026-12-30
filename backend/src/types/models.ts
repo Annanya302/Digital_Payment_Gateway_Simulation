@@ -70,6 +70,31 @@ export interface Merchant {
   created_at: string;
 }
 
+export type CardNetwork = 'VISA' | 'MASTERCARD' | 'RUPAY';
+export type CardStatus = 'ACTIVE' | 'BLOCKED' | 'EXPIRED';
+
+export interface SimulatedCreditCard {
+  card_id: string;
+  user_id: string;
+  bank_id: string;
+  synthetic_token: string;
+  masked_number: string;
+  last_four: string;
+  cardholder_name: string;
+  network: CardNetwork;
+  expiry_month: number;
+  expiry_year: number;
+  credit_limit: number;
+  outstanding_balance: number;
+  available_credit: number;
+  card_status: CardStatus;
+  billing_cycle?: string;
+  statement_date?: string;
+  payment_due_date?: string;
+  created_at: string;
+  updated_at: string;
+}
+
 export type PaymentMode = 'WALLET' | 'UPI' | 'CARD' | 'NET_BANKING';
 export type PaymentStatus = 'PENDING' | 'SUCCESS' | 'FAILED' | 'REVERSED';
 export type SimulatorOutcome = 'APPROVED' | 'DECLINED' | 'TIMEOUT' | 'BANK_UNAVAILABLE' | 'STUCK_ROLLBACK';
@@ -87,6 +112,8 @@ export interface Payment {
   sender_id: string;
   receiver_id?: string | null;
   merchant_id?: string | null;
+  source_type?: 'WALLET' | 'BANK_ACCOUNT' | 'CARD';
+  source_id?: string | null;
   amount: number;
   payment_mode: PaymentMode;
   status: PaymentStatus;

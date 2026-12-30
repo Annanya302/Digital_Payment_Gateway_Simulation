@@ -1,11 +1,29 @@
 import { v4 as uuidv4 } from 'uuid';
-import { db } from '../config/database.js';
-import { Wallet, Transaction } from '../types/models.js';
+import { db, supabase } from '../config/database.js';
+import { config } from '../config/env.js';
+import { Wallet, Transaction, Payment } from '../types/models.js';
 import { generateReferenceId } from '../utils/idGenerator.js';
 import { notificationService } from './notification.service.js';
 
 export class WalletService {
   public async getWallet(userId: string): Promise<Wallet> {
+    if (config.nodeEnv !== 'test') {
+      if (!supabase) {
+        throw { statusCode: 503, message: 'Supabase service database is unavailable' };
+      }
+
+      const { data, error } = await supabase
+        .from('wallets')
+        .select('*')
+        .eq('user_id', userId)
+        .maybeSingle();
+      if (error) {
+        throw { statusCode: 503, message: `Could not read wallet from Supabase: ${error.message}` };
+      }
+      if (!data) throw { statusCode: 404, message: 'Wallet not found for this account' };
+      return db.setWalletBalance(userId, Number(data.balance));
+    }
+
     const wallet = db.getWalletByUserId(userId);
     if (!wallet) {
       throw { statusCode: 404, message: 'Wallet not found for this account' };
@@ -13,7 +31,11 @@ export class WalletService {
     return wallet;
   }
 
-  public async topUpWallet(userId: string, amount: number): Promise<{ wallet: Wallet; transaction: Transaction }> {
+  public async topUpWallet(
+    userId: string,
+    amount: number,
+    idempotencyKey?: string
+  ): Promise<{ wallet: Wallet; transaction: Transaction }> {
     if (amount <= 0) {
       throw { statusCode: 400, message: 'Top-up amount must be greater than zero' };
     }
@@ -22,12 +44,46 @@ export class WalletService {
       throw { statusCode: 400, message: 'Maximum top-up per transaction is ₹50,000' };
     }
 
-    const wallet = db.updateWalletBalance(userId, amount);
     const referenceId = generateReferenceId('TXN');
+    const paymentId = uuidv4();
+    let wallet: Wallet;
+    let persistedPayment: Payment | undefined;
+    let persistedTransaction: Transaction | undefined;
 
-    // Dummy payment entry for top-up
-    const dummyPayment = db.createPayment({
-      payment_id: uuidv4(),
+    if (config.nodeEnv !== 'test') {
+      if (!supabase) {
+        throw { statusCode: 503, message: 'Supabase service database is unavailable' };
+      }
+
+      const { data, error } = await supabase.rpc('process_wallet_topup', {
+        p_payment_id: paymentId,
+        p_user_id: userId,
+        p_amount: amount,
+        p_reference_id: referenceId,
+        p_idempotency_key: idempotencyKey ?? null,
+      });
+      if (error) {
+        throw { statusCode: 503, message: `Persistent wallet top-up failed: ${error.message}` };
+      }
+
+      const result = data as {
+        payment?: Payment;
+        wallet_balance?: number | string;
+        transaction?: Transaction;
+      } | null;
+      if (!result?.payment || result.wallet_balance === undefined || !result.transaction) {
+        throw { statusCode: 503, message: 'Supabase returned an invalid wallet top-up result' };
+      }
+
+      persistedPayment = result.payment;
+      persistedTransaction = result.transaction;
+      wallet = db.setWalletBalance(userId, Number(result.wallet_balance));
+    } else {
+      wallet = db.updateWalletBalance(userId, amount);
+    }
+
+    const payment = db.createPayment(persistedPayment ?? {
+      payment_id: paymentId,
       sender_id: userId,
       receiver_id: userId,
       amount,
@@ -37,9 +93,9 @@ export class WalletService {
       created_at: new Date().toISOString(),
     });
 
-    const txn: Transaction = {
+    const txn: Transaction = persistedTransaction ?? {
       transaction_id: uuidv4(),
-      payment_id: dummyPayment.payment_id,
+      payment_id: payment.payment_id,
       user_id: userId,
       type: 'CREDIT',
       amount,
@@ -62,6 +118,25 @@ export class WalletService {
   }
 
   public async getWalletTransactions(userId: string): Promise<Transaction[]> {
+    if (config.nodeEnv !== 'test') {
+      if (!supabase) {
+        throw { statusCode: 503, message: 'Supabase service database is unavailable' };
+      }
+
+      const { data, error } = await supabase
+        .from('transactions')
+        .select('*')
+        .eq('user_id', userId)
+        .order('created_at', { ascending: false });
+      if (error) {
+        throw { statusCode: 503, message: `Could not read transactions from Supabase: ${error.message}` };
+      }
+      return (data ?? []).map((transaction) => ({
+        ...transaction,
+        amount: Number(transaction.amount),
+      })) as Transaction[];
+    }
+
     return db.getTransactionsByUserId(userId);
   }
 }

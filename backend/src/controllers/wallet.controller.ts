@@ -18,7 +18,8 @@ export class WalletController {
   public async topUpWallet(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
       const { amount } = req.body;
-      const result = await walletService.topUpWallet(req.user!.userId, Number(amount));
+      const idempotencyKey = req.headers['idempotency-key'] as string | undefined;
+      const result = await walletService.topUpWallet(req.user!.userId, Number(amount), idempotencyKey);
       res.status(200).json({
         success: true,
         message: `Wallet credited with ₹${Number(amount).toFixed(2)}`,

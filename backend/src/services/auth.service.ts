@@ -7,6 +7,7 @@ import { generateToken } from '../utils/jwt.js';
 import { notificationService } from './notification.service.js';
 import { bankService } from './bank.service.js';
 import { auditService } from './audit.service.js';
+import { walletService } from './wallet.service.js';
 
 export class AuthService {
   public async register(data: {
@@ -17,6 +18,10 @@ export class AuthService {
     pin: string;
     bankCode?: BankCode;
   }): Promise<{ user: SafeUser; token: string; wallet?: Wallet; bankAccount?: BankAccount }> {
+    if (config.nodeEnv !== 'test') {
+      throw { statusCode: 501, message: 'Persistent customer registration is not implemented yet' };
+    }
+
     // 1. Check duplicate email
     const existingEmail = db.findUserByEmail(data.email);
     if (existingEmail) {
@@ -129,7 +134,7 @@ export class AuthService {
     });
 
     // Merchant and admin accounts do not have customer wallets or bank accounts.
-    const wallet = user.role === 'customer' ? db.getWalletByUserId(user.user_id) : undefined;
+    const wallet = user.role === 'customer' ? await walletService.getWallet(user.user_id) : undefined;
     const bankAccount = user.role === 'customer' ? db.getPrimaryBankAccount(user.user_id) : undefined;
     const { password_hash: _, pin_hash: __, ...safeUser } = user;
 
@@ -157,7 +162,7 @@ export class AuthService {
       throw { statusCode: 404, message: 'User not found' };
     }
 
-    const wallet = user.role === 'customer' ? db.getWalletByUserId(userId) : undefined;
+    const wallet = user.role === 'customer' ? await walletService.getWallet(userId) : undefined;
     const bankAccounts = user.role === 'customer' ? db.getBankAccountsByUserId(userId) : [];
     const bankAccount = bankAccounts.find((a) => a.is_primary) || bankAccounts[0];
     const { password_hash: _, pin_hash: __, ...safeUser } = user;

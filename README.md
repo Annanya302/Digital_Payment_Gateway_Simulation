@@ -59,7 +59,7 @@ Traditional educational projects often stop at static UI mockups or simple CRUD 
 ### Database & Storage
 - **Primary Database Engine:** Supabase / PostgreSQL
 - **Data Integrity:** ACID Transactions, Unique Constraints, Foreign Keys with Cascade/Restrict, Check constraints (`balance >= 0.00`, `amount > 0.00`)
-- **Local Fallback Engine:** Built-in in-memory transactional datastore pre-seeded with default demo data, enabling 100% zero-configuration offline execution and lightning-fast automated testing.
+- **Test Engine:** An isolated in-memory datastore is used only by Vitest. Running the application outside test mode requires Supabase/PostgreSQL.
 
 ### Testing & Quality Assurance
 - **Test Runner:** Vitest
@@ -238,7 +238,7 @@ To configure custom ports or Supabase credentials, copy `.env.example` to `.env`
 ```bash
 cp .env.example .env
 ```
-*(By default, the backend runs in zero-dependency local memory mode out-of-the-box if no Supabase URL is supplied.)*
+*(The backend requires Supabase credentials outside test mode. An isolated in-memory datastore is used only by Vitest.)*
 
 ### Step 3: Frontend Setup
 ```bash
@@ -297,16 +297,19 @@ Test Files  1 passed (1)
 
 ## 11. Database Setup (Supabase / PostgreSQL)
 
-If you wish to run against a live Supabase PostgreSQL instance:
+To run the backend against Supabase PostgreSQL:
 1. Create a project at [supabase.com](https://supabase.com).
 2. Open the **SQL Editor** in the Supabase Dashboard.
 3. Run the schema script: `database/migrations/001_initial_schema.sql`.
 4. Run the seed data script: `database/seed/seed_data.sql`.
-5. Copy your Project URL and `service_role` key into `backend/.env`:
+5. Run the incremental hardening migration: `database/migrations/002_supabase_paysim_hardening.sql`.
+5. Copy your Project URL and **server-only** `service_role` key into `backend/.env`:
    ```env
    SUPABASE_URL=https://your-project.supabase.co
    SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
    ```
+   Do not use the publishable/anon key for backend settlement RPCs. The backend refuses to start without the service-role key outside test mode.
+6. Wallet top-ups, wallet-to-wallet transfers, and wallet-to-merchant payments use atomic PostgreSQL RPCs from migration `002`. Other payment rails, customer registration, refund decisions, reversals, reconciliation, and bank-account top-ups are not yet database-backed and are rejected outside test mode where they could otherwise move simulated balances in memory. Refund requests and failed-payment history are not yet persisted.
 
 ---
 
@@ -314,4 +317,4 @@ If you wish to run against a live Supabase PostgreSQL instance:
 
 1. **Academic Simulation:** No physical card swipe, real SMS OTP, or bank settlement clearance occurs.
 2. **Deterministic Banking Delay:** Network switches simulate 250ms–1200ms latency to demonstrate real-world asynchronous states.
-3. **In-Memory Local Persistence Mode:** In default local mode, data resets upon server restart to ensure consistent test reproducibility. Permanent persistence is activated when connected to Supabase PostgreSQL.
+3. **Test Data:** Vitest uses an isolated memory datastore and must never be pointed at a production database.
