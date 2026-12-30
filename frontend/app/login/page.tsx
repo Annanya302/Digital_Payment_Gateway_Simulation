@@ -50,7 +50,7 @@ function LoginForm() {
   };
 
   const handleFillCustomer = () => {
-    setEmail('alex@example.com');
+    setEmail('aarav.mehta@example.in');
     setPassword('Password123!');
     setError(null);
   };
@@ -90,7 +90,7 @@ function LoginForm() {
               className="py-1.5 px-3 bg-white hover:bg-slate-100 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 flex items-center justify-center gap-1.5 transition-colors"
             >
               <User className="w-3.5 h-3.5 text-indigo-600" />
-              <span>Customer (Alex)</span>
+              <span>Customer (Aarav)</span>
             </button>
             <button
               type="button"

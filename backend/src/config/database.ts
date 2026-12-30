@@ -36,8 +36,8 @@ export const INITIAL_USERS: User[] = [
   },
   {
     user_id: '00000000-0000-0000-0000-000000000002',
-    name: 'Alex Rivera',
-    email: 'alex@example.com',
+    name: 'Aarav Mehta',
+    email: 'aarav.mehta@example.in',
     mobile: '+919876543211',
     password_hash: '$2b$10$/yfPfVO3JbWBVbw8lj.p0.o/VMvM4Mb9emBAkjme3qw1vrBi/P2xC',
     pin_hash: '$2b$10$pgYwrwN1uaKa7UP1dmnnEuuzUaUMf1ZxAm57QhrHpOhC2nWGl.el.',
@@ -48,8 +48,8 @@ export const INITIAL_USERS: User[] = [
   },
   {
     user_id: '00000000-0000-0000-0000-000000000003',
-    name: 'Priya Sharma',
-    email: 'priya@example.com',
+    name: 'Ananya Iyer',
+    email: 'ananya.iyer@example.in',
     mobile: '+919876543212',
     password_hash: '$2b$10$/yfPfVO3JbWBVbw8lj.p0.o/VMvM4Mb9emBAkjme3qw1vrBi/P2xC',
     pin_hash: '$2b$10$pgYwrwN1uaKa7UP1dmnnEuuzUaUMf1ZxAm57QhrHpOhC2nWGl.el.',
@@ -60,8 +60,8 @@ export const INITIAL_USERS: User[] = [
   },
   {
     user_id: '00000000-0000-0000-0000-000000000004',
-    name: 'Rohit Verma',
-    email: 'rohit@example.com',
+    name: 'Vihaan Kapoor',
+    email: 'vihaan.kapoor@example.in',
     mobile: '+919876543213',
     password_hash: '$2b$10$/yfPfVO3JbWBVbw8lj.p0.o/VMvM4Mb9emBAkjme3qw1vrBi/P2xC',
     pin_hash: '$2b$10$pgYwrwN1uaKa7UP1dmnnEuuzUaUMf1ZxAm57QhrHpOhC2nWGl.el.',

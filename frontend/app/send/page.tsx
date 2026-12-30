@@ -24,7 +24,7 @@ export default function SendMoneyPage() {
   const { user, wallet, refreshProfile } = useAuth();
   const router = useRouter();
 
-  const [receiverIdentifier, setReceiverIdentifier] = useState('priya@example.com');
+  const [receiverIdentifier, setReceiverIdentifier] = useState('ananya.iyer@example.in');
   const [amount, setAmount] = useState('1500');
   const [paymentMode, setPaymentMode] = useState<PaymentMode>('WALLET');
   const [simConfig, setSimConfig] = useState<SimulatorConfig>({
@@ -167,7 +167,7 @@ export default function SendMoneyPage() {
               required
               value={receiverIdentifier}
               onChange={(e) => setReceiverIdentifier(e.target.value)}
-              placeholder="e.g. priya@example.com or +919876543212"
+              placeholder="e.g. ananya.iyer@example.in or +919876543212"
               className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none"
             />
 
@@ -176,17 +176,17 @@ export default function SendMoneyPage() {
               <span className="text-[11px] font-semibold text-slate-400">Quick Select:</span>
               <button
                 type="button"
-                onClick={() => setReceiverIdentifier('priya@example.com')}
+                onClick={() => setReceiverIdentifier('ananya.iyer@example.in')}
                 className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 rounded-lg text-slate-700 font-medium text-[11px] transition-colors"
               >
-                Priya Sharma (priya@example.com)
+                Ananya Iyer (ananya.iyer@example.in)
               </button>
               <button
                 type="button"
-                onClick={() => setReceiverIdentifier('rohit@example.com')}
+                onClick={() => setReceiverIdentifier('vihaan.kapoor@example.in')}
                 className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 rounded-lg text-slate-700 font-medium text-[11px] transition-colors"
               >
-                Rohit Verma (rohit@example.com)
+                Vihaan Kapoor (vihaan.kapoor@example.in)
               </button>
             </div>
           </div>
