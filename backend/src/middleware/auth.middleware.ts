@@ -1,12 +1,13 @@
 import { Request, Response, NextFunction } from 'express';
 import { verifyToken, TokenPayload } from '../utils/jwt.js';
-import { db } from '../config/database.js';
+import { db, supabase } from '../config/database.js';
+import { config } from '../config/env.js';
 
 export interface AuthenticatedRequest extends Request {
   user?: TokenPayload & { status: string };
 }
 
-export function authenticate(req: AuthenticatedRequest, res: Response, next: NextFunction): void {
+export async function authenticate(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
   const authHeader = req.headers.authorization;
 
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
@@ -21,7 +22,18 @@ export function authenticate(req: AuthenticatedRequest, res: Response, next: Nex
 
   try {
     const payload = verifyToken(token);
-    const user = db.findUserById(payload.userId);
+    let user: any = null;
+    if (config.nodeEnv === 'test') {
+      user = db.findUserById(payload.userId);
+    } else if (supabase) {
+      const { data, error } = await supabase
+        .from('users')
+        .select('user_id,status')
+        .eq('user_id', payload.userId)
+        .maybeSingle();
+      if (error) throw error;
+      user = data;
+    }
 
     if (!user) {
       res.status(401).json({

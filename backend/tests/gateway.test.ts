@@ -45,7 +45,7 @@ describe('PaySim Multi-Bank Payment Gateway Test Suite', () => {
         .post('/api/auth/register')
         .send({
           name: 'Duplicate Alex',
-          email: 'alex@example.com',
+          email: 'aarav.mehta@example.in',
           mobile: '+919111222333',
           password: 'Password123!',
           pin: '1234',
@@ -60,14 +60,14 @@ describe('PaySim Multi-Bank Payment Gateway Test Suite', () => {
       const res = await request(app)
         .post('/api/auth/login')
         .send({
-          email: 'alex@example.com',
+          email: 'aarav.mehta@example.in',
           password: 'Password123!',
         });
 
       expect(res.status).toBe(200);
       expect(res.body.success).toBe(true);
       expect(res.body.data.token).toBeDefined();
-      expect(res.body.data.user.email).toBe('alex@example.com');
+      expect(res.body.data.user.email).toBe('aarav.mehta@example.in');
       expect(res.body.data.bankAccount).toBeDefined();
       expect(res.body.data.bankAccount.bank_code).toBe('HDFC');
     });
@@ -76,7 +76,7 @@ describe('PaySim Multi-Bank Payment Gateway Test Suite', () => {
       const res = await request(app)
         .post('/api/auth/login')
         .send({
-          email: 'alex@example.com',
+          email: 'aarav.mehta@example.in',
           password: 'WrongPassword!',
         });
 
@@ -100,7 +100,7 @@ describe('PaySim Multi-Bank Payment Gateway Test Suite', () => {
     beforeEach(async () => {
       const loginRes = await request(app)
         .post('/api/auth/login')
-        .send({ email: 'alex@example.com', password: 'Password123!' });
+        .send({ email: 'aarav.mehta@example.in', password: 'Password123!' });
       customerToken = loginRes.body.data.token;
     });
 
@@ -187,12 +187,12 @@ describe('PaySim Multi-Bank Payment Gateway Test Suite', () => {
     beforeEach(async () => {
       const alexLogin = await request(app)
         .post('/api/auth/login')
-        .send({ email: 'alex@example.com', password: 'Password123!' });
+        .send({ email: 'aarav.mehta@example.in', password: 'Password123!' });
       alexToken = alexLogin.body.data.token;
 
       const priyaLogin = await request(app)
         .post('/api/auth/login')
-        .send({ email: 'priya@example.com', password: 'Password123!' });
+        .send({ email: 'ananya.iyer@example.in', password: 'Password123!' });
       priyaToken = priyaLogin.body.data.token;
     });
 
@@ -222,7 +222,7 @@ describe('PaySim Multi-Bank Payment Gateway Test Suite', () => {
         .post('/api/payments/send')
         .set('Authorization', `Bearer ${alexToken}`)
         .send({
-          receiverIdentifier: 'priya@example.com',
+          receiverIdentifier: 'ananya.iyer@example.in',
           amount: 2500,
           paymentMode: 'WALLET',
           pin: '1234',
@@ -248,7 +248,7 @@ describe('PaySim Multi-Bank Payment Gateway Test Suite', () => {
         .post('/api/payments/send')
         .set('Authorization', `Bearer ${alexToken}`)
         .send({
-          receiverIdentifier: 'priya@example.com',
+          receiverIdentifier: 'ananya.iyer@example.in',
           amount: 1000,
           paymentMode: 'WALLET',
           pin: '9999', // Incorrect PIN
@@ -269,7 +269,7 @@ describe('PaySim Multi-Bank Payment Gateway Test Suite', () => {
         .post('/api/payments/send')
         .set('Authorization', `Bearer ${alexToken}`)
         .send({
-          receiverIdentifier: 'priya@example.com',
+          receiverIdentifier: 'ananya.iyer@example.in',
           amount: 26000, // Exceeds 25000 limit and available balance
           paymentMode: 'WALLET',
           pin: '1234',
@@ -299,7 +299,7 @@ describe('PaySim Multi-Bank Payment Gateway Test Suite', () => {
         .post('/api/payments/send')
         .set('Authorization', `Bearer ${alexToken}`)
         .send({
-          receiverIdentifier: 'priya@example.com',
+          receiverIdentifier: 'ananya.iyer@example.in',
           amount: 500.03, // .03 triggers TIMEOUT
           paymentMode: 'WALLET',
           pin: '1234',
@@ -322,7 +322,7 @@ describe('PaySim Multi-Bank Payment Gateway Test Suite', () => {
         .post('/api/payments/send')
         .set('Authorization', `Bearer ${alexToken}`)
         .send({
-          receiverIdentifier: 'priya@example.com',
+          receiverIdentifier: 'ananya.iyer@example.in',
           amount: 400.04, // .04 triggers BANK_UNAVAILABLE
           paymentMode: 'WALLET',
           pin: '1234',
@@ -337,7 +337,7 @@ describe('PaySim Multi-Bank Payment Gateway Test Suite', () => {
     it('12. should prevent duplicate payment processing using Idempotency-Key', async () => {
       const key = `idemp-test-${Date.now()}`;
       const payload = {
-        receiverIdentifier: 'priya@example.com',
+        receiverIdentifier: 'ananya.iyer@example.in',
         amount: 800,
         paymentMode: 'WALLET',
         pin: '1234',
@@ -374,7 +374,7 @@ describe('PaySim Multi-Bank Payment Gateway Test Suite', () => {
         .post('/api/payments/send')
         .set('Authorization', `Bearer ${alexToken}`)
         .send({
-          receiverIdentifier: 'priya@example.com',
+          receiverIdentifier: 'ananya.iyer@example.in',
           amount: 100.02, // .02 triggers DECLINED
           paymentMode: 'WALLET',
           pin: '1234',
@@ -395,7 +395,7 @@ describe('PaySim Multi-Bank Payment Gateway Test Suite', () => {
         .post('/api/payments/send')
         .set('Authorization', `Bearer ${alexToken}`)
         .send({
-          receiverIdentifier: 'priya@example.com',
+          receiverIdentifier: 'ananya.iyer@example.in',
           amount: 2000,
           paymentMode: 'WALLET',
           pin: '1234',
@@ -427,7 +427,7 @@ describe('PaySim Multi-Bank Payment Gateway Test Suite', () => {
         .post('/api/payments/send')
         .set('Authorization', `Bearer ${alexToken}`)
         .send({
-          receiverIdentifier: 'priya@example.com',
+          receiverIdentifier: 'ananya.iyer@example.in',
           amount: 1200,
           paymentMode: 'WALLET',
           pin: '1234',
@@ -516,7 +516,7 @@ describe('PaySim Multi-Bank Payment Gateway Test Suite', () => {
     beforeEach(async () => {
       const login = await request(app)
         .post('/api/auth/login')
-        .send({ email: 'alex@example.com', password: 'Password123!' });
+        .send({ email: 'aarav.mehta@example.in', password: 'Password123!' });
       alexToken = login.body.data.token;
     });
 
@@ -631,10 +631,10 @@ describe('PaySim Multi-Bank Payment Gateway Test Suite', () => {
     it('should let only the P2P recipient approve a refund and move funds on approval', async () => {
       const priyaLogin = await request(app)
         .post('/api/auth/login')
-        .send({ email: 'priya@example.com', password: 'Password123!' });
+        .send({ email: 'ananya.iyer@example.in', password: 'Password123!' });
       const rohitLogin = await request(app)
         .post('/api/auth/login')
-        .send({ email: 'rohit@example.com', password: 'Password123!' });
+        .send({ email: 'vihaan.kapoor@example.in', password: 'Password123!' });
       const priyaToken = priyaLogin.body.data.token;
       const rohitToken = rohitLogin.body.data.token;
 
@@ -642,7 +642,7 @@ describe('PaySim Multi-Bank Payment Gateway Test Suite', () => {
         .post('/api/payments/send')
         .set('Authorization', `Bearer ${alexToken}`)
         .send({
-          receiverIdentifier: 'priya@example.com',
+          receiverIdentifier: 'ananya.iyer@example.in',
           amount: 1000,
           paymentMode: 'WALLET',
           pin: '1234',
@@ -698,14 +698,14 @@ describe('PaySim Multi-Bank Payment Gateway Test Suite', () => {
     it('should release a refund reservation after the recipient declines it without moving funds', async () => {
       const priyaLogin = await request(app)
         .post('/api/auth/login')
-        .send({ email: 'priya@example.com', password: 'Password123!' });
+        .send({ email: 'ananya.iyer@example.in', password: 'Password123!' });
       const priyaToken = priyaLogin.body.data.token;
 
       const payment = await request(app)
         .post('/api/payments/send')
         .set('Authorization', `Bearer ${alexToken}`)
         .send({
-          receiverIdentifier: 'priya@example.com',
+          receiverIdentifier: 'ananya.iyer@example.in',
           amount: 600,
           paymentMode: 'WALLET',
           pin: '1234',
@@ -751,7 +751,7 @@ describe('PaySim Multi-Bank Payment Gateway Test Suite', () => {
 
       const customerLogin = await request(app)
         .post('/api/auth/login')
-        .send({ email: 'alex@example.com', password: 'Password123!' });
+        .send({ email: 'aarav.mehta@example.in', password: 'Password123!' });
       customerToken = customerLogin.body.data.token;
     });
 

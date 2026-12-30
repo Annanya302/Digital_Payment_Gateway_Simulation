@@ -10,6 +10,7 @@ import {
   PipelineStage,
   BankCode,
   UserRole,
+  BankAccount,
 } from '../types/models.js';
 import { bankSimulator, SimulatorResponse } from '../simulators/bankSimulator.js';
 import { comparePin } from '../utils/password.js';
@@ -114,7 +115,7 @@ export class PaymentService {
       throw { statusCode: 503, message: `Could not read wallet from Supabase: ${error.message}` };
     }
     if (!data) return undefined;
-    return db.setWalletBalance(userId, Number(data.balance));
+    return { ...data, balance: Number(data.balance) } as Wallet;
   }
 
   private async findPersistedPaymentByIdempotencyKey(key: string): Promise<Payment | undefined> {
@@ -377,11 +378,13 @@ export class PaymentService {
 
     // Stage 2: Request Validation
     if (params.idempotencyKey) {
-      const existing = db.findPaymentByIdempotencyKey(params.idempotencyKey);
-      if (existing) {
-        logger.info(`[PaymentService] Idempotency match found for key: ${params.idempotencyKey}`);
-        recordStage(2, 'Request Validation', 'SUCCESS', 'Idempotent request matched existing transaction');
-        return this.buildReceiptFromPayment(existing);
+      if (config.nodeEnv === 'test') {
+        const existing = db.findPaymentByIdempotencyKey(params.idempotencyKey);
+        if (existing) {
+          logger.info(`[PaymentService] Idempotency match found for key: ${params.idempotencyKey}`);
+          recordStage(2, 'Request Validation', 'SUCCESS', 'Idempotent request matched existing transaction');
+          return this.buildReceiptFromPayment(existing);
+        }
       }
       const persistedExisting = await this.findPersistedPaymentByIdempotencyKey(params.idempotencyKey);
       if (persistedExisting) return this.buildReceiptFromPayment(persistedExisting);
@@ -396,7 +399,7 @@ export class PaymentService {
     }
 
     // Stage 3: Recipient Verification
-    let sender = db.findUserById(params.senderId);
+    let sender = config.nodeEnv === 'test' ? db.findUserById(params.senderId) : undefined;
     if (config.nodeEnv !== 'test' && supabase) {
       const { data: senderRow, error } = await supabase
         .from('users')
@@ -411,7 +414,20 @@ export class PaymentService {
       throw { statusCode: 403, message: 'Sender account is invalid or inactive' };
     }
 
-    const receiver = db.findUserByEmailOrMobile(params.receiverIdentifier);
+    let receiver: any = undefined;
+    if (config.nodeEnv === 'test') {
+      receiver = db.findUserByEmailOrMobile(params.receiverIdentifier);
+    } else if (supabase) {
+      const identifier = params.receiverIdentifier.trim();
+      const { data: receiverRow, error } = await supabase
+        .from('users')
+        .select('*')
+        .or(`email.ilike.${identifier},mobile.eq.${identifier}`)
+        .limit(1)
+        .maybeSingle();
+      if (error) throw { statusCode: 503, message: `Could not read receiver: ${error.message}` };
+      receiver = receiverRow;
+    }
     if (!receiver) {
       recordStage(3, 'Recipient Verification', 'FAILED', 'Recipient not found with provided identifier');
       throw { statusCode: 404, message: 'Receiver not found with provided email or mobile number' };
@@ -442,7 +458,18 @@ export class PaymentService {
     recordStage(5, 'Gateway Processing', 'SUCCESS', `Assigned gateway reference: ${referenceId}`);
 
     // Stage 6: Bank Routing
-    const senderPrimaryBank = db.getPrimaryBankAccount(sender.user_id);
+    let senderPrimaryBank: BankAccount | undefined;
+    if (config.nodeEnv === 'test') {
+      senderPrimaryBank = db.getPrimaryBankAccount(sender.user_id);
+    } else if (supabase) {
+      const { data: primaryAccount } = await supabase
+        .from('bank_accounts')
+        .select('*')
+        .eq('user_id', sender.user_id)
+        .eq('is_primary', true)
+        .maybeSingle();
+      senderPrimaryBank = primaryAccount as BankAccount | undefined;
+    }
     const receiverPrimaryBank = db.getPrimaryBankAccount(receiver.user_id);
 
     const senderBankCode = (params.senderBankCode || senderPrimaryBank?.bank_code || 'HDFC') as BankCode;
@@ -799,9 +826,9 @@ export class PaymentService {
     recordStage(1, 'Payment Initiation', 'SUCCESS', `Initiated merchant checkout of ₹${params.amount.toFixed(2)} via ${params.paymentMode}`);
 
     if (params.idempotencyKey) {
-      const existing = db.findPaymentByIdempotencyKey(params.idempotencyKey);
-      if (existing) {
-        return this.buildReceiptFromPayment(existing);
+      if (config.nodeEnv === 'test') {
+        const existing = db.findPaymentByIdempotencyKey(params.idempotencyKey);
+        if (existing) return this.buildReceiptFromPayment(existing);
       }
       const persistedExisting = await this.findPersistedPaymentByIdempotencyKey(params.idempotencyKey);
       if (persistedExisting) return this.buildReceiptFromPayment(persistedExisting);
@@ -815,7 +842,7 @@ export class PaymentService {
       throw err;
     }
 
-    let sender = db.findUserById(params.senderId);
+    let sender = config.nodeEnv === 'test' ? db.findUserById(params.senderId) : undefined;
     if (config.nodeEnv !== 'test' && supabase) {
       const { data: senderRow, error } = await supabase
         .from('users').select('*').eq('user_id', params.senderId).maybeSingle();
@@ -827,7 +854,7 @@ export class PaymentService {
       throw { statusCode: 403, message: 'Sender account is invalid or inactive' };
     }
 
-    let merchant = db.findMerchantById(params.merchantId);
+    let merchant = config.nodeEnv === 'test' ? db.findMerchantById(params.merchantId) : undefined;
     if (config.nodeEnv !== 'test' && supabase) {
       const { data: merchantRow, error } = await supabase
         .from('merchants')
@@ -854,7 +881,18 @@ export class PaymentService {
     const paymentId = uuidv4();
     recordStage(5, 'Gateway Processing', 'SUCCESS', `Assigned gateway reference: ${referenceId}`);
 
-    const senderPrimaryBank = db.getPrimaryBankAccount(sender.user_id);
+    let senderPrimaryBank: BankAccount | undefined;
+    if (config.nodeEnv === 'test') {
+      senderPrimaryBank = db.getPrimaryBankAccount(sender.user_id);
+    } else if (supabase) {
+      const { data: primaryAccount } = await supabase
+        .from('bank_accounts')
+        .select('*')
+        .eq('user_id', sender.user_id)
+        .eq('is_primary', true)
+        .maybeSingle();
+      senderPrimaryBank = primaryAccount as BankAccount | undefined;
+    }
     const senderBankCode = (params.senderBankCode || senderPrimaryBank?.bank_code || 'HDFC') as BankCode;
     const receiverBankCode = (merchant.bank_code || 'ICICI') as BankCode;
     const isIntraBank = senderBankCode === receiverBankCode;
@@ -1625,6 +1663,9 @@ export class PaymentService {
         message: `Transaction exceeds maximum single limit of ₹${config.maxSingleTransactionLimit.toLocaleString('en-IN')}`,
       };
     }
+    if (config.nodeEnv !== 'test') {
+      return;
+    }
 
     const today = new Date().toISOString().slice(0, 10);
     const userTxns = db.getTransactionsByUserId(userId);
@@ -1641,6 +1682,44 @@ export class PaymentService {
   }
 
   public buildReceiptFromPayment(payment: Payment): PaymentReceipt {
+    if (config.nodeEnv !== 'test') {
+      return {
+        paymentId: payment.payment_id,
+        referenceId: payment.reference_id,
+        amount: Number(payment.amount),
+        paymentMode: payment.payment_mode,
+        status: payment.status,
+        sender: {
+          userId: payment.sender_id,
+          name: 'PaySim Customer',
+          email: '',
+        },
+        receiver: payment.receiver_id
+          ? { userId: payment.receiver_id, name: 'PaySim Recipient', email: '' }
+          : null,
+        merchant: payment.merchant_id
+          ? { merchantId: payment.merchant_id, name: 'PaySim Merchant', upiId: '' }
+          : null,
+        transferType: payment.transfer_type,
+        simulatorResponse: {
+          outcome: (payment.simulated_outcome as SimulatorOutcome) || 'APPROVED',
+          authCode: 'PAYSIM-AUTH',
+          responseCode: payment.status === 'SUCCESS' ? '00' : 'XX',
+          responseMessage: payment.status === 'SUCCESS' ? 'Approved' : payment.failure_reason || 'Processing',
+          networkTimestamp: payment.created_at,
+          simulatedGateway: 'PAYSIM',
+          transferType: payment.transfer_type || 'INTER_BANK',
+          latencyMs: 0,
+        },
+        pipelineStages: (payment.pipeline_stages as PipelineStage[]) || [],
+        failureReason: payment.failure_reason,
+        reversalStatus: payment.reversal_status,
+        reversalReason: payment.reversal_reason,
+        rollbackEtaMs: payment.rollback_eta_ms,
+        rollbackAt: payment.rollback_at,
+        createdAt: payment.created_at,
+      };
+    }
     const sender = db.findUserById(payment.sender_id)!;
     const receiver = payment.receiver_id ? db.findUserById(payment.receiver_id) : null;
     const merchant = payment.merchant_id ? db.findMerchantById(payment.merchant_id) : null;

@@ -1,5 +1,6 @@
 import { v4 as uuidv4 } from 'uuid';
-import { db } from '../config/database.js';
+import { db, supabase } from '../config/database.js';
+import { config } from '../config/env.js';
 import { AuditLog, AuditEventType, UserRole } from '../types/models.js';
 import { logger } from '../utils/logger.js';
 import { socketService } from './socket.service.js';
@@ -28,7 +29,21 @@ export class AuditService {
       created_at: new Date().toISOString(),
     };
 
-    db.createAuditLog(log);
+    if (config.nodeEnv !== 'test') {
+      if (!supabase) throw { statusCode: 503, message: 'Supabase service database is unavailable' } as any;
+      void supabase.from('audit_logs').insert({
+        log_id: log.log_id,
+        event_type: log.event_type,
+        actor_id: log.actor_id,
+        actor_name: log.actor_name,
+        actor_role: log.actor_role,
+        target_resource: log.target_resource,
+        action: log.action,
+        details: log.details,
+      });
+    } else {
+      db.createAuditLog(log);
+    }
     logger.info(`[Audit] ${log.event_type} | ${log.actor_name} (${log.actor_role}) -> ${log.action}`);
 
     // Notify admin channel in real time

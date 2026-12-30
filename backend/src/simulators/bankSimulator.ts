@@ -1,5 +1,6 @@
 import { PaymentMode, SimulatorOutcome, BankCode } from '../types/models.js';
-import { db } from '../config/database.js';
+import { db, supabase } from '../config/database.js';
+import { config } from '../config/env.js';
 import { logger } from '../utils/logger.js';
 
 export interface SimulatorRequest {
@@ -37,6 +38,13 @@ export class BankSimulator {
     return BankSimulator.instance;
   }
 
+  private async findBankByCode(code: string): Promise<any | undefined> {
+    if (config.nodeEnv === 'test') return db.findBankByCode(code);
+    if (!supabase) return undefined;
+    const { data } = await supabase.from('banks').select('*').eq('code', code).maybeSingle();
+    return data ?? undefined;
+  }
+
   /**
    * Process payment through simulated multi-bank rails
    */
@@ -52,7 +60,7 @@ export class BankSimulator {
 
     // 1. Check if the issuing or acquiring bank server is currently simulated as DOWN
     if (req.senderBankCode) {
-      const senderBank = db.findBankByCode(req.senderBankCode);
+      const senderBank = await this.findBankByCode(req.senderBankCode);
       if (senderBank && senderBank.health_status === 'DOWN') {
         return {
           outcome: 'BANK_UNAVAILABLE',
@@ -68,7 +76,7 @@ export class BankSimulator {
     }
 
     if (req.receiverBankCode) {
-      const receiverBank = db.findBankByCode(req.receiverBankCode);
+      const receiverBank = await this.findBankByCode(req.receiverBankCode);
       if (receiverBank && receiverBank.health_status === 'DOWN') {
         return {
           outcome: 'BANK_UNAVAILABLE',
@@ -87,14 +95,14 @@ export class BankSimulator {
     let isDegraded = false;
     let degradedBankName = '';
     if (req.senderBankCode) {
-      const senderBank = db.findBankByCode(req.senderBankCode);
+      const senderBank = await this.findBankByCode(req.senderBankCode);
       if (senderBank && senderBank.health_status === 'DEGRADED') {
         isDegraded = true;
         degradedBankName = senderBank.name;
       }
     }
     if (req.receiverBankCode) {
-      const receiverBank = db.findBankByCode(req.receiverBankCode);
+      const receiverBank = await this.findBankByCode(req.receiverBankCode);
       if (receiverBank && receiverBank.health_status === 'DEGRADED') {
         isDegraded = true;
         degradedBankName = receiverBank.name;

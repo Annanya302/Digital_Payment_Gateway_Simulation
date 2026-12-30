@@ -21,7 +21,7 @@ export class WalletService {
         throw { statusCode: 503, message: `Could not read wallet from Supabase: ${error.message}` };
       }
       if (!data) throw { statusCode: 404, message: 'Wallet not found for this account' };
-      return db.setWalletBalance(userId, Number(data.balance));
+      return { ...data, balance: Number(data.balance) } as Wallet;
     }
 
     const wallet = db.getWalletByUserId(userId);
@@ -77,12 +77,21 @@ export class WalletService {
 
       persistedPayment = result.payment;
       persistedTransaction = result.transaction;
-      wallet = db.setWalletBalance(userId, Number(result.wallet_balance));
+      wallet = {
+        wallet_id: uuidv4(),
+        user_id: userId,
+        balance: Number(result.wallet_balance),
+        currency: 'INR',
+        daily_limit: config.maxDailyTransactionLimit,
+        status: 'active',
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      };
     } else {
       wallet = db.updateWalletBalance(userId, amount);
     }
 
-    const payment = db.createPayment(persistedPayment ?? {
+    const payment = persistedPayment ?? db.createPayment({
       payment_id: paymentId,
       sender_id: userId,
       receiver_id: userId,
@@ -104,7 +113,7 @@ export class WalletService {
       created_at: new Date().toISOString(),
     };
 
-    db.createTransaction(txn);
+    if (config.nodeEnv === 'test') db.createTransaction(txn);
 
     await notificationService.sendNotification({
       userId,

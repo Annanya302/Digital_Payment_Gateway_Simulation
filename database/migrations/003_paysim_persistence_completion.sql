@@ -466,6 +466,12 @@ BEGIN
   IF v_refund.approver_user_id<>p_approver_id THEN RAISE EXCEPTION 'Not authorized to approve this refund'; END IF;
   IF v_refund.status<> 'PENDING' THEN RAISE EXCEPTION 'Refund request has already been decided'; END IF;
   SELECT * INTO v_payment FROM payments WHERE payment_id=v_refund.original_payment_id FOR UPDATE;
+  IF v_payment.original_source_type IS NULL THEN
+    v_payment.original_source_type=v_payment.source_type;
+  END IF;
+  IF v_payment.original_source_id IS NULL THEN
+    v_payment.original_source_id=v_payment.source_id;
+  END IF;
 
   IF p_decision='REJECTED' THEN
     UPDATE refunds SET status='REJECTED',reserved_amount=0,response_reason=p_response_reason,
