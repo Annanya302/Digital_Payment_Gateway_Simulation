@@ -7,6 +7,7 @@ import refundRoutes from './refund.routes.js';
 import notificationRoutes from './notification.routes.js';
 import adminRoutes from './admin.routes.js';
 import bankRoutes from './bank.routes.js';
+import { verifyDatabaseReady } from '../config/database.js';
 
 const apiRouter = Router();
 
@@ -20,13 +21,25 @@ apiRouter.use('/admin', adminRoutes);
 apiRouter.use('/banks', bankRoutes);
 
 // Simulator info & health endpoint
-apiRouter.get('/health', (req, res) => {
-  res.status(200).json({
-    status: 'ONLINE',
-    service: 'PaySim Multi-Bank Payment Gateway Backend',
-    mode: 'SIMULATION_ONLY',
-    timestamp: new Date().toISOString(),
-  });
+apiRouter.get('/health', async (req, res) => {
+  try {
+    await verifyDatabaseReady();
+    res.status(200).json({
+      status: 'READY',
+      database: 'CONNECTED',
+      service: 'PaySim Multi-Bank Payment Gateway Backend',
+      mode: 'SIMULATION_ONLY',
+      timestamp: new Date().toISOString(),
+    });
+  } catch (error) {
+    res.status(503).json({
+      status: 'NOT_READY',
+      database: 'UNAVAILABLE',
+      service: 'PaySim Multi-Bank Payment Gateway Backend',
+      mode: 'SIMULATION_ONLY',
+      timestamp: new Date().toISOString(),
+    });
+  }
 });
 
 export default apiRouter;

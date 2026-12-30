@@ -44,7 +44,6 @@ export class TransactionService {
         payments?.forEach((payment) => {
           const normalized = { ...payment, amount: Number(payment.amount) } as Payment;
           paymentsById.set(normalized.payment_id, normalized);
-          db.createPayment(normalized);
         });
       }
     } else {
@@ -90,14 +89,11 @@ export class TransactionService {
 
       if (payment) {
         if (payment.merchant_id) {
-          const m = db.findMerchantById(payment.merchant_id);
-          counterparty = m?.name || 'Merchant';
+          counterparty = 'Merchant';
         } else if (payment.sender_id === t.user_id) {
-          const r = payment.receiver_id ? db.findUserById(payment.receiver_id) : null;
-          counterparty = r ? r.name : 'Unknown Recipient';
+          counterparty = 'Recipient';
         } else {
-          const s = db.findUserById(payment.sender_id);
-          counterparty = s ? s.name : 'Unknown Sender';
+          counterparty = 'Sender';
         }
       }
 
@@ -120,7 +116,7 @@ export class TransactionService {
   }
 
   public async getTransactionById(transactionId: string, requestingUserId: string, isAdmin = false) {
-    let txn = db.findTransactionById(transactionId);
+    let txn = config.nodeEnv === 'test' ? db.findTransactionById(transactionId) : undefined;
     if (config.nodeEnv !== 'test') {
       if (!supabase) {
         throw { statusCode: 503, message: 'Supabase service database is unavailable' };

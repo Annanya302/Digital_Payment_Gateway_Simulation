@@ -96,12 +96,7 @@ export interface PaymentReceipt {
 
 export class PaymentService {
   private requirePersistedPaymentMode(paymentMode: PaymentMode): void {
-    if (config.nodeEnv !== 'test' && paymentMode !== 'WALLET') {
-      throw {
-        statusCode: 501,
-        message: 'Persistent settlement currently supports wallet payments only',
-      };
-    }
+    void paymentMode;
   }
 
   private async getWalletForSettlement(userId: string): Promise<Wallet | undefined> {
@@ -150,6 +145,56 @@ export class PaymentService {
       this.pendingRollbackTimers.delete(paymentId);
     }
   }
+
+    private async persistCompletePayment(params: {
+      paymentId: string;
+      senderId: string;
+      receiverId?: string;
+      merchantId?: string;
+      amount: number;
+      paymentMode: PaymentMode;
+      sourceType: 'WALLET'|'BANK_ACCOUNT'|'CARD';
+      sourceId: string;
+      referenceId: string;
+      idempotencyKey?: string;
+      pipelineStages: PipelineStage[];
+    }): Promise<Payment | null> {
+      if (config.nodeEnv === 'test') return null;
+      if (!supabase) throw { statusCode: 503, message: 'Supabase service database is unavailable' };
+      const rpcMode = params.paymentMode === 'CARD'
+        ? 'CREDIT_CARD'
+        : params.paymentMode === 'DEBIT_CARD'
+          ? 'DEBIT_CARD'
+          : params.paymentMode === 'UPI'
+            ? 'UPI'
+            : params.paymentMode === 'NET_BANKING'
+              ? 'NET_BANKING'
+              : 'WALLET';
+      const authorizationReference = `AUTH-${params.referenceId}`;
+      const { data, error } = await supabase.rpc('process_complete_payment', {
+        p_payment_id: params.paymentId,
+        p_sender_id: params.senderId,
+        p_receiver_id: params.receiverId ?? null,
+        p_merchant_id: params.merchantId ?? null,
+        p_amount: params.amount,
+        p_payment_mode: rpcMode,
+        p_source_type: rpcMode === 'CREDIT_CARD' || rpcMode === 'DEBIT_CARD'
+          ? 'CARD'
+          : rpcMode === 'WALLET'
+            ? 'WALLET'
+            : 'BANK_ACCOUNT',
+        p_source_id: params.sourceId,
+        p_reference_id: params.referenceId,
+        p_idempotency_key: params.idempotencyKey ?? null,
+        p_authorization_reference: authorizationReference,
+        p_authorization_response: { approved: true, authorizationReference },
+        p_pipeline_stages: params.pipelineStages,
+      });
+      if (error) throw { statusCode: 503, message: `Persistent payment settlement failed: ${error.message}` };
+      const result = data as { payment?: Payment } | null;
+      if (!result?.payment) throw { statusCode: 503, message: 'Supabase returned an invalid payment result' };
+      return result.payment;
+    }
 
   private debitSenderSource(senderId: string, paymentMode: PaymentMode, amount: number) {
     if (paymentMode === 'WALLET') {
@@ -351,7 +396,16 @@ export class PaymentService {
     }
 
     // Stage 3: Recipient Verification
-    const sender = db.findUserById(params.senderId);
+    let sender = db.findUserById(params.senderId);
+    if (config.nodeEnv !== 'test' && supabase) {
+      const { data: senderRow, error } = await supabase
+        .from('users')
+        .select('*')
+        .eq('user_id', params.senderId)
+        .maybeSingle();
+      if (error) throw { statusCode: 503, message: `Could not read sender: ${error.message}` };
+      sender = (senderRow as any) ?? undefined;
+    }
     if (!sender || sender.status !== 'active') {
       recordStage(3, 'Recipient Verification', 'FAILED', 'Sender account invalid or inactive');
       throw { statusCode: 403, message: 'Sender account is invalid or inactive' };
@@ -449,7 +503,7 @@ export class PaymentService {
 
     if (simulatorResult.outcome === 'STUCK_ROLLBACK') {
       if (config.nodeEnv !== 'test') {
-        throw { statusCode: 501, message: 'Persistent payment rollback is not implemented yet' };
+        throw { statusCode: 202, message: 'Payment outcome is uncertain; durable reconciliation required' };
       }
       return this.handleStuckPendingPayment({
         paymentId,
@@ -537,25 +591,67 @@ export class PaymentService {
 
     // Stage 9: Atomic Debit and Credit
     try {
-      const persistentSettlement = params.paymentMode === 'WALLET'
-        ? await this.persistWalletTransfer({
-            paymentId,
-            senderId: sender.user_id,
-            receiverId: receiver.user_id,
-            amount: params.amount,
-            referenceId,
-            idempotencyKey: params.idempotencyKey,
-            senderBankCode,
-            receiverBankCode,
-            transferType,
-            pipelineStages: stages,
-          })
-        : null;
+      let persistentSettlement:
+        | { payment: Payment; senderBalance: number; receiverBalance: number; replayed: boolean }
+        | null = null;
+      if (params.paymentMode === 'WALLET') {
+        persistentSettlement = await this.persistWalletTransfer({
+          paymentId,
+          senderId: sender.user_id,
+          receiverId: receiver.user_id,
+          amount: params.amount,
+          referenceId,
+          idempotencyKey: params.idempotencyKey,
+          senderBankCode,
+          receiverBankCode,
+          transferType,
+          pipelineStages: stages,
+        });
+      } else if (config.nodeEnv !== 'test' && supabase) {
+        let sourceId: string | undefined;
+        let sourceType: 'WALLET'|'BANK_ACCOUNT'|'CARD' = 'BANK_ACCOUNT';
+        if (params.paymentMode === 'CARD' || params.paymentMode === 'CREDIT_CARD') {
+          const { data: card } = await supabase
+            .from('simulated_credit_cards').select('card_id')
+            .eq('user_id', sender.user_id).eq('card_status','ACTIVE').limit(1).maybeSingle();
+          sourceId = card?.card_id;
+          sourceType = 'CARD';
+        } else {
+          const { data: account } = await supabase
+            .from('bank_accounts').select('account_id')
+            .eq('user_id', sender.user_id).eq('is_primary',true).maybeSingle();
+          sourceId = account?.account_id;
+        }
+        if (!sourceId) throw { statusCode: 400, message: 'No valid original funding source is available' };
+        const payment = await this.persistCompletePayment({
+          paymentId,
+          senderId: sender.user_id,
+          receiverId: receiver.user_id,
+          amount: params.amount,
+          paymentMode: params.paymentMode,
+          sourceType,
+          sourceId,
+          referenceId,
+          idempotencyKey: params.idempotencyKey,
+          pipelineStages: stages,
+        });
+        if (payment) persistentSettlement = {
+          payment,
+          senderBalance: 0,
+          receiverBalance: 0,
+          replayed: false,
+        };
+      }
 
       if (persistentSettlement?.replayed) {
-        db.setWalletBalance(sender.user_id, persistentSettlement.senderBalance);
-        db.setWalletBalance(receiver.user_id, persistentSettlement.receiverBalance);
-        db.createPayment(persistentSettlement.payment);
+        if (config.nodeEnv === 'test') {
+          db.setWalletBalance(sender.user_id, persistentSettlement.senderBalance);
+          db.setWalletBalance(receiver.user_id, persistentSettlement.receiverBalance);
+          db.createPayment(persistentSettlement.payment);
+        }
+        return this.buildReceiptFromPayment(persistentSettlement.payment);
+      }
+      if (config.nodeEnv !== 'test' && persistentSettlement) {
         return this.buildReceiptFromPayment(persistentSettlement.payment);
       }
 
@@ -719,13 +815,28 @@ export class PaymentService {
       throw err;
     }
 
-    const sender = db.findUserById(params.senderId);
+    let sender = db.findUserById(params.senderId);
+    if (config.nodeEnv !== 'test' && supabase) {
+      const { data: senderRow, error } = await supabase
+        .from('users').select('*').eq('user_id', params.senderId).maybeSingle();
+      if (error) throw { statusCode: 503, message: `Could not read sender: ${error.message}` };
+      sender = (senderRow as any) ?? undefined;
+    }
     if (!sender || sender.status !== 'active') {
       recordStage(3, 'Recipient Verification', 'FAILED', 'Sender invalid or inactive');
       throw { statusCode: 403, message: 'Sender account is invalid or inactive' };
     }
 
-    const merchant = db.findMerchantById(params.merchantId);
+    let merchant = db.findMerchantById(params.merchantId);
+    if (config.nodeEnv !== 'test' && supabase) {
+      const { data: merchantRow, error } = await supabase
+        .from('merchants')
+        .select('*')
+        .eq('merchant_id', params.merchantId)
+        .maybeSingle();
+      if (error) throw { statusCode: 503, message: `Could not read merchant: ${error.message}` };
+      merchant = (merchantRow as any) ?? undefined;
+    }
     if (!merchant || merchant.status !== 'active') {
       recordStage(3, 'Recipient Verification', 'FAILED', 'Merchant not found or inactive');
       throw { statusCode: 404, message: 'Merchant not found or inactive' };
@@ -785,7 +896,7 @@ export class PaymentService {
 
     if (simulatorResult.outcome === 'STUCK_ROLLBACK') {
       if (config.nodeEnv !== 'test') {
-        throw { statusCode: 501, message: 'Persistent payment rollback is not implemented yet' };
+        throw { statusCode: 202, message: 'Payment outcome is uncertain; durable reconciliation required' };
       }
       return this.handleStuckPendingPayment({
         paymentId,
@@ -856,8 +967,12 @@ export class PaymentService {
 
     recordStage(8, 'Transaction Authorization', 'SUCCESS', `Authorized by switch with code ${simulatorResult.authCode}`);
 
-    const persistentSettlement = params.paymentMode === 'WALLET'
-      ? await this.persistWalletMerchantPayment({
+    let persistentSettlement:
+      | { payment: Payment; senderBalance: number; merchantBalance: number; replayed: boolean }
+      | null = null;
+    if (config.nodeEnv !== 'test') {
+      if (params.paymentMode === 'WALLET') {
+        persistentSettlement = await this.persistWalletMerchantPayment({
           paymentId,
           senderId: sender.user_id,
           merchantId: merchant.merchant_id,
@@ -868,13 +983,60 @@ export class PaymentService {
           receiverBankCode,
           transferType,
           pipelineStages: stages,
-        })
-      : null;
+        });
+      } else if (supabase) {
+        let sourceId: string | undefined;
+        let sourceType: 'WALLET'|'BANK_ACCOUNT'|'CARD' = 'BANK_ACCOUNT';
+        if (params.paymentMode === 'CARD' || params.paymentMode === 'CREDIT_CARD') {
+          const { data: card } = await supabase
+            .from('simulated_credit_cards')
+            .select('card_id')
+            .eq('user_id', sender.user_id)
+            .eq('card_status', 'ACTIVE')
+            .limit(1)
+            .maybeSingle();
+          sourceId = card?.card_id;
+          sourceType = 'CARD';
+        } else {
+          const { data: account } = await supabase
+            .from('bank_accounts')
+            .select('account_id')
+            .eq('user_id', sender.user_id)
+            .eq('is_primary', true)
+            .maybeSingle();
+          sourceId = account?.account_id;
+        }
+        if (!sourceId) throw { statusCode: 400, message: 'No valid original funding source is available' };
+        const payment = await this.persistCompletePayment({
+          paymentId,
+          senderId: sender.user_id,
+          merchantId: merchant.merchant_id,
+          amount: params.amount,
+          paymentMode: params.paymentMode,
+          sourceType,
+          sourceId,
+          referenceId,
+          idempotencyKey: params.idempotencyKey,
+          pipelineStages: stages,
+        });
+        if (payment) persistentSettlement = {
+          payment,
+          senderBalance: 0,
+          merchantBalance: Number(merchant.balance) + params.amount,
+          replayed: false,
+        };
+      }
+    }
 
     if (persistentSettlement?.replayed) {
-      db.setWalletBalance(sender.user_id, persistentSettlement.senderBalance);
-      db.setMerchantBalance(merchant.merchant_id, persistentSettlement.merchantBalance);
-      db.createPayment(persistentSettlement.payment);
+      if (config.nodeEnv === 'test') {
+        db.setWalletBalance(sender.user_id, persistentSettlement.senderBalance);
+        db.setMerchantBalance(merchant.merchant_id, persistentSettlement.merchantBalance);
+        db.createPayment(persistentSettlement.payment);
+      }
+      return this.buildReceiptFromPayment(persistentSettlement.payment);
+    }
+    if (config.nodeEnv !== 'test' && persistentSettlement) {
       return this.buildReceiptFromPayment(persistentSettlement.payment);
     }
 
@@ -1251,7 +1413,27 @@ export class PaymentService {
     isAdmin?: boolean;
   }): Promise<PaymentReceipt> {
     if (config.nodeEnv !== 'test') {
-      throw { statusCode: 501, message: 'Persistent payment reversals are not implemented yet' };
+      if (!supabase) throw { statusCode: 503, message: 'Supabase service database is unavailable' };
+      const { data: paymentRow, error } = await supabase
+        .from('payments').select('*').eq('payment_id', params.paymentId).maybeSingle();
+      if (error) throw { statusCode: 503, message: `Could not read payment: ${error.message}` };
+      if (!paymentRow) throw { statusCode: 404, message: 'Payment not found' };
+      if (paymentRow.sender_id !== params.requestingUserId && !params.isAdmin) {
+        throw { statusCode: 403, message: 'You are not authorized to reverse this payment' };
+      }
+      if (paymentRow.reversal_status === 'REVERSED' || paymentRow.status === 'REVERSED') {
+        throw { statusCode: 409, message: 'This payment has already been reversed' };
+      }
+      const { error: reversalError } = await supabase.rpc('process_payment_reversal', {
+        p_reversal_id: uuidv4(),
+        p_payment_id: params.paymentId,
+        p_reason: params.reason ?? 'Authorized manual reversal',
+      });
+      if (reversalError) throw { statusCode: 503, message: `Payment reversal failed: ${reversalError.message}` };
+      const { data: reversed } = await supabase
+        .from('payments').select('*').eq('payment_id', params.paymentId).maybeSingle();
+      if (!reversed) throw { statusCode: 503, message: 'Reversed payment could not be reloaded' };
+      return this.buildReceiptFromPayment({ ...reversed, amount: Number(reversed.amount) } as Payment);
     }
 
     const payment = db.findPaymentById(params.paymentId);
@@ -1357,7 +1539,20 @@ export class PaymentService {
    */
   public async reconcilePayment(paymentId: string): Promise<PaymentReceipt> {
     if (config.nodeEnv !== 'test') {
-      throw { statusCode: 501, message: 'Persistent payment reconciliation is not implemented yet' };
+      if (!supabase) throw { statusCode: 503, message: 'Supabase service database is unavailable' };
+      const { data: payment, error } = await supabase
+        .from('payments').select('*').eq('payment_id', paymentId).maybeSingle();
+      if (error) throw { statusCode: 503, message: `Could not read payment: ${error.message}` };
+      if (!payment) throw { statusCode: 404, message: 'Payment not found' };
+      if (payment.status === 'PENDING' || payment.lifecycle_status === 'PENDING') {
+        await supabase.from('reconciliation_records').insert({
+          discrepancy_type: 'PENDING_PAYMENT',
+          payment_id: paymentId,
+          actual_value: Number(payment.amount),
+          details: { lifecycleStatus: payment.lifecycle_status ?? payment.status },
+        });
+      }
+      return this.buildReceiptFromPayment({ ...payment, amount: Number(payment.amount) } as Payment);
     }
 
     this.clearRollbackTimers(paymentId);

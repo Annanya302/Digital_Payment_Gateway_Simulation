@@ -1,5 +1,17 @@
 import dotenv from 'dotenv';
-dotenv.config();
+import path from 'path';
+import fs from 'fs';
+
+const envCandidates = [
+  path.resolve(process.cwd(), '.env'),
+  path.resolve(process.cwd(), 'backend', '.env'),
+  path.resolve(process.cwd(), '..', '.env'),
+  path.resolve(process.cwd(), '..', 'backend', '.env'),
+];
+const envFile = envCandidates.find((candidate) => fs.existsSync(candidate));
+if (envFile) {
+  dotenv.config({ path: envFile });
+}
 
 const nodeEnv = process.env.NODE_ENV || 'development';
 const jwtSecret = process.env.JWT_SECRET ||

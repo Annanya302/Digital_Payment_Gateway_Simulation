@@ -726,7 +726,11 @@ if (config.nodeEnv !== 'test' && !supabase) {
   throw new Error('SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required outside test mode');
 }
 
-export const db = new MemoryDatabase();
+// MemoryDatabase is available only to the isolated test environment.
+// Production services must use Supabase; no application state is synchronized to memory.
+export const db = config.nodeEnv === 'test'
+  ? new MemoryDatabase()
+  : (undefined as unknown as MemoryDatabase);
 
 export async function verifyDatabaseReady(): Promise<void> {
   if (config.nodeEnv === 'test') return;

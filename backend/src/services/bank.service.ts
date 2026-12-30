@@ -1,7 +1,7 @@
 import { v4 as uuidv4 } from 'uuid';
-import { db } from '../config/database.js';
+import { db, supabase } from '../config/database.js';
 import { config } from '../config/env.js';
-import { Bank, BankAccount, BankCode, BankHealthStatus, Transaction } from '../types/models.js';
+import { Bank, BankAccount, BankCode, BankHealthStatus, Transaction, UserRole } from '../types/models.js';
 import { generateReferenceId } from '../utils/idGenerator.js';
 import { comparePin } from '../utils/password.js';
 import { notificationService } from './notification.service.js';
@@ -9,7 +9,13 @@ import { socketService } from './socket.service.js';
 import { auditService } from './audit.service.js';
 
 export class BankService {
-  public getAllBanks(): Bank[] {
+  public async getAllBanks(): Promise<Bank[]> {
+    if (config.nodeEnv !== 'test') {
+      if (!supabase) throw { statusCode: 503, message: 'Supabase service database is unavailable' };
+      const { data, error } = await supabase.from('banks').select('*').order('name');
+      if (error) throw { statusCode: 503, message: `Could not read banks: ${error.message}` };
+      return (data ?? []) as Bank[];
+    }
     return db.getAllBanks();
   }
 
@@ -21,7 +27,17 @@ export class BankService {
     return bank;
   }
 
-  public getUserBankAccounts(userId: string): BankAccount[] {
+  public async getUserBankAccounts(userId: string): Promise<BankAccount[]> {
+    if (config.nodeEnv !== 'test') {
+      if (!supabase) throw { statusCode: 503, message: 'Supabase service database is unavailable' };
+      const { data, error } = await supabase
+        .from('bank_accounts')
+        .select('*')
+        .eq('user_id', userId)
+        .order('is_primary', { ascending: false });
+      if (error) throw { statusCode: 503, message: `Could not read bank accounts: ${error.message}` };
+      return (data ?? []) as BankAccount[];
+    }
     return db.getBankAccountsByUserId(userId);
   }
 
@@ -35,18 +51,39 @@ export class BankService {
     accountType?: 'SAVINGS' | 'CURRENT';
     initialBalance?: number;
   }): Promise<BankAccount> {
-    const user = db.findUserById(params.userId);
+    let user: { user_id: string; name: string; role: UserRole } | undefined;
+    let bank: Bank | undefined;
+    if (config.nodeEnv === 'test') {
+      user = db.findUserById(params.userId);
+      bank = db.findBankByCode(params.bankCode);
+    } else {
+      if (!supabase) throw { statusCode: 503, message: 'Supabase service database is unavailable' };
+      const [{ data: userRow, error: userError }, { data: bankRow, error: bankError }] = await Promise.all([
+        supabase.from('users').select('user_id,name,role').eq('user_id', params.userId).maybeSingle(),
+        supabase.from('banks').select('*').eq('code', params.bankCode).maybeSingle(),
+      ]);
+      if (userError || !userRow) throw { statusCode: userError ? 503 : 404, message: userError?.message ?? 'User not found' };
+      if (bankError || !bankRow) throw { statusCode: bankError ? 503 : 404, message: bankError?.message ?? `Invalid bank code ${params.bankCode}` };
+      user = userRow as { user_id: string; name: string; role: UserRole };
+      bank = bankRow as Bank;
+    }
     if (!user) {
       throw { statusCode: 404, message: 'User not found' };
     }
-
-    const bank = db.findBankByCode(params.bankCode);
     if (!bank) {
       throw { statusCode: 404, message: `Invalid bank code ${params.bankCode}` };
     }
 
-    const existingAccounts = db.getBankAccountsByUserId(params.userId);
-    const isFirstAccount = existingAccounts.length === 0;
+    let isFirstAccount = true;
+    if (config.nodeEnv === 'test') {
+      isFirstAccount = db.getBankAccountsByUserId(params.userId).length === 0;
+    } else if (supabase) {
+      const { count } = await supabase
+        .from('bank_accounts')
+        .select('account_id', { count: 'exact', head: true })
+        .eq('user_id', params.userId);
+      isFirstAccount = count === 0;
+    }
 
     // Generate unique account number: e.g. HDFC8392019482
     const randomDigits = Math.floor(10000000 + Math.random() * 90000000).toString();
@@ -69,7 +106,24 @@ export class BankService {
       updated_at: new Date().toISOString(),
     };
 
-    db.createBankAccount(newAccount);
+    if (config.nodeEnv === 'test') {
+      db.createBankAccount(newAccount);
+    } else if (supabase) {
+      const { error } = await supabase.from('bank_accounts').insert({
+        account_id: newAccount.account_id,
+        user_id: newAccount.user_id,
+        bank_id: newAccount.bank_id,
+        bank_name: newAccount.bank_name,
+        bank_code: newAccount.bank_code,
+        account_number: newAccount.account_number,
+        ifsc_code: newAccount.ifsc_code,
+        account_type: newAccount.account_type,
+        balance: newAccount.balance,
+        is_primary: newAccount.is_primary,
+        verification_status: newAccount.verification_status,
+      });
+      if (error) throw { statusCode: 503, message: `Could not persist bank account: ${error.message}` };
+    }
 
     await notificationService.sendNotification({
       userId: user.user_id,
@@ -96,6 +150,27 @@ export class BankService {
   }
 
   public async setPrimaryAccount(userId: string, accountId: string): Promise<BankAccount> {
+    if (config.nodeEnv !== 'test') {
+      if (!supabase) throw { statusCode: 503, message: 'Supabase service database is unavailable' };
+      const { data: target, error: targetError } = await supabase
+        .from('bank_accounts')
+        .select('*')
+        .eq('account_id', accountId)
+        .eq('user_id', userId)
+        .maybeSingle();
+      if (targetError) throw { statusCode: 503, message: `Could not read bank account: ${targetError.message}` };
+      if (!target) throw { statusCode: 404, message: 'Bank account not found' };
+      await supabase.from('bank_accounts').update({ is_primary: false }).eq('user_id', userId);
+      const { data: updated, error } = await supabase
+        .from('bank_accounts')
+        .update({ is_primary: true, updated_at: new Date().toISOString() })
+        .eq('account_id', accountId)
+        .eq('user_id', userId)
+        .select('*')
+        .single();
+      if (error) throw { statusCode: 503, message: `Could not set primary account: ${error.message}` };
+      return updated as BankAccount;
+    }
     const accounts = db.getBankAccountsByUserId(userId);
     const target = accounts.find((a) => a.account_id === accountId);
     if (!target) {
@@ -116,7 +191,30 @@ export class BankService {
     amount: number;
   }): Promise<{ account: BankAccount; transaction: Transaction }> {
     if (config.nodeEnv !== 'test') {
-      throw { statusCode: 501, message: 'Persistent bank-account top-ups are not implemented yet' };
+      if (!supabase) throw { statusCode: 503, message: 'Supabase service database is unavailable' };
+      const referenceId = generateReferenceId('TXN');
+      const paymentId = uuidv4();
+      const { data, error } = await supabase.rpc('process_bank_topup', {
+        p_payment_id: paymentId,
+        p_user_id: params.userId,
+        p_account_id: params.accountId,
+        p_amount: params.amount,
+        p_reference_id: referenceId,
+        p_idempotency_key: null,
+      });
+      if (error) throw { statusCode: 503, message: `Persistent bank top-up failed: ${error.message}` };
+      const result = data as { account: BankAccount; transaction: Transaction };
+      if (!result?.account || !result?.transaction) {
+        throw { statusCode: 503, message: 'Supabase returned an invalid bank top-up result' };
+      }
+      await notificationService.sendNotification({
+        userId: params.userId,
+        title: 'Bank Account Credited',
+        message: `₹${params.amount.toFixed(2)} deposited into ${result.account.bank_name}.`,
+        type: 'PAYMENT_RECEIVED',
+        metadata: { accountId: params.accountId, referenceId },
+      });
+      return { account: result.account, transaction: result.transaction };
     }
 
     if (params.amount <= 0) {
