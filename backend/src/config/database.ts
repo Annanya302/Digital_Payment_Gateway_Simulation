@@ -445,6 +445,14 @@ class MemoryDatabase {
     return wallet;
   }
 
+  setWalletBalance(userId: string, balance: number): Wallet {
+    const wallet = this.wallets.get(userId);
+    if (!wallet) throw new Error('Wallet not found for user');
+    wallet.balance = balance;
+    wallet.updated_at = new Date().toISOString();
+    return wallet;
+  }
+
   // --- Banks ---
   getAllBanks(): Bank[] {
     return Array.from(this.banks.values());
@@ -536,6 +544,13 @@ class MemoryDatabase {
     const newBalance = Math.round((merchant.balance + delta) * 100) / 100;
     if (newBalance < 0) throw new Error('Insufficient merchant balance');
     merchant.balance = newBalance;
+    return merchant;
+  }
+
+  setMerchantBalance(merchantId: string, balance: number): Merchant {
+    const merchant = this.merchants.get(merchantId);
+    if (!merchant) throw new Error('Merchant not found');
+    merchant.balance = balance;
     return merchant;
   }
 
@@ -692,18 +707,41 @@ class MemoryDatabase {
   }
 }
 
-// Global Singleton Instance
-export const db = new MemoryDatabase();
-
-// Optional Supabase client if configured
 let supabaseInstance: SupabaseClient | null = null;
-if (config.supabaseUrl && config.supabaseKey) {
+if (config.nodeEnv !== 'test' && config.supabaseUrl && config.supabaseServiceRoleKey) {
   try {
-    supabaseInstance = createClient(config.supabaseUrl, config.supabaseKey);
-    console.log('[Database] Supabase client initialized with remote endpoint');
+    supabaseInstance = createClient(config.supabaseUrl, config.supabaseServiceRoleKey, {
+      auth: { autoRefreshToken: false, persistSession: false },
+    });
+    console.log('[Database] Supabase service client initialized');
   } catch (err) {
-    console.warn('[Database] Failed to initialize Supabase client, using local store', err);
+    throw new Error(`Failed to initialize Supabase client: ${err instanceof Error ? err.message : String(err)}`);
   }
 }
 
 export const supabase = supabaseInstance;
+
+// Supabase is required outside the isolated Vitest environment.
+if (config.nodeEnv !== 'test' && !supabase) {
+  throw new Error('SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required outside test mode');
+}
+
+export const db = new MemoryDatabase();
+
+export async function verifyDatabaseReady(): Promise<void> {
+  if (config.nodeEnv === 'test') return;
+  if (!supabase) {
+    throw new Error('Supabase service database is unavailable');
+  }
+
+  const [usersResult, ledgerResult] = await Promise.all([
+    supabase.from('users').select('user_id').limit(1),
+    supabase.from('ledger_accounts').select('ledger_account_id').limit(1),
+  ]);
+  if (usersResult.error) {
+    throw new Error(`Supabase users table is not ready: ${usersResult.error.message}`);
+  }
+  if (ledgerResult.error) {
+    throw new Error(`Supabase migration 002 is not ready: ${ledgerResult.error.message}`);
+  }
+}

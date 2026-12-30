@@ -1,5 +1,6 @@
 import { v4 as uuidv4 } from 'uuid';
 import { db } from '../config/database.js';
+import { config } from '../config/env.js';
 import { Bank, BankAccount, BankCode, BankHealthStatus, Transaction } from '../types/models.js';
 import { generateReferenceId } from '../utils/idGenerator.js';
 import { comparePin } from '../utils/password.js';
@@ -114,6 +115,10 @@ export class BankService {
     accountId: string;
     amount: number;
   }): Promise<{ account: BankAccount; transaction: Transaction }> {
+    if (config.nodeEnv !== 'test') {
+      throw { statusCode: 501, message: 'Persistent bank-account top-ups are not implemented yet' };
+    }
+
     if (params.amount <= 0) {
       throw { statusCode: 400, message: 'Top-up amount must be greater than zero' };
     }

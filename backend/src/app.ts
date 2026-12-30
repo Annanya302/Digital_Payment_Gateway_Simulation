@@ -3,6 +3,7 @@ import cors from 'cors';
 import helmet from 'helmet';
 import apiRouter from './routes/index.js';
 import { errorHandler } from './middleware/error.middleware.js';
+import { config } from './config/env.js';
 
 export const app = express();
 
@@ -10,7 +11,17 @@ export const app = express();
 app.use(helmet());
 app.use(
   cors({
-    origin: '*',
+    origin: (origin, callback) => {
+      if (!origin) return callback(null, true);
+      const allowedOrigins = config.corsOrigin
+        .split(',')
+        .map((value) => value.trim())
+        .filter(Boolean);
+      callback(
+        allowedOrigins.includes(origin) ? null : new Error('Origin is not allowed by CORS'),
+        allowedOrigins.includes(origin)
+      );
+    },
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization', 'Idempotency-Key'],
   })

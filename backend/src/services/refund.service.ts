@@ -1,5 +1,6 @@
 import { v4 as uuidv4 } from 'uuid';
 import { db } from '../config/database.js';
+import { config } from '../config/env.js';
 import { BankAccount, Payment, Refund, Transaction } from '../types/models.js';
 import { generateReferenceId } from '../utils/idGenerator.js';
 import { notificationService } from './notification.service.js';
@@ -124,6 +125,10 @@ export class RefundService {
     decision: 'APPROVED' | 'REJECTED',
     responseReason?: string
   ): Promise<{ refund: Refund; transaction?: Transaction }> {
+    if (config.nodeEnv !== 'test') {
+      throw { statusCode: 501, message: 'Persistent refund processing is not implemented yet' };
+    }
+
     const refund = db.findRefundById(refundId);
     if (!refund) {
       throw { statusCode: 404, message: 'Refund request not found' };
