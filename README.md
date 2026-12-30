@@ -1,5 +1,26 @@
 # Digital Payment Gateway Simulation
 
+## Supabase setup
+
+The backend is fail-fast and never falls back to memory storage outside Vitest.
+Apply migrations in the Supabase SQL editor in this exact order:
+
+1. `database/migrations/001_initial_schema.sql`
+2. `database/migrations/002_supabase_paysim_hardening.sql`
+3. `database/migrations/003_paysim_persistence_completion.sql`
+4. Optionally run `database/seed/seed_data.sql` only in a demo database.
+
+Windows PowerShell startup:
+
+```powershell
+Set-Location backend
+npm install
+npm run dev
+```
+
+The backend loads `backend/.env`, then the repository-root `.env`, and validates Supabase connectivity at startup.
+Health checks are available at `GET /api/health`; readiness returns HTTP 503 until migrations are installed.
+
 > **Academic & Educational Notice:**  
 > This project is a digital payment simulation platform designed solely for educational, research, and technical evaluation purposes. **No real banking networks, real UPI handles, credit card networks, or real currency transfers are involved.** All transactions, balances, and authorization switches operate on fictional simulated rails.
 

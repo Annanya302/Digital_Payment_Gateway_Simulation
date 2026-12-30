@@ -1,5 +1,5 @@
 import { v4 as uuidv4 } from 'uuid';
-import { db } from '../config/database.js';
+import { db, supabase } from '../config/database.js';
 import { config } from '../config/env.js';
 import { BankAccount, Payment, Refund, Transaction } from '../types/models.js';
 import { generateReferenceId } from '../utils/idGenerator.js';
@@ -12,6 +12,51 @@ export class RefundService {
     reason: string;
     amount?: number;
   }): Promise<{ refund: Refund }> {
+    if (config.nodeEnv !== 'test') {
+      if (!supabase) throw { statusCode: 503, message: 'Supabase service database is unavailable' };
+      const { data: paymentRow, error: paymentError } = await supabase
+        .from('payments')
+        .select('*')
+        .eq('payment_id', params.paymentId)
+        .maybeSingle();
+      if (paymentError) throw { statusCode: 503, message: `Could not read payment: ${paymentError.message}` };
+      if (!paymentRow) throw { statusCode: 404, message: 'Original payment record not found' };
+      if (paymentRow.sender_id !== params.userId) throw { statusCode: 403, message: 'You are not authorized to request a refund for this payment' };
+      let approverId: string | undefined;
+      if (paymentRow.merchant_id) {
+        const { data: merchantUser } = await supabase
+          .from('users')
+          .select('user_id')
+          .eq('merchant_id', paymentRow.merchant_id)
+          .maybeSingle();
+        approverId = merchantUser?.user_id;
+      } else if (paymentRow.receiver_id) {
+        approverId = paymentRow.receiver_id;
+      }
+      if (!approverId) throw { statusCode: 409, message: 'The payment recipient cannot approve refunds' };
+      const refundId = uuidv4();
+      const referenceId = generateReferenceId('REF');
+      const amount = Math.round((params.amount ?? Number(paymentRow.amount)) * 100) / 100;
+      const { data, error } = await supabase.rpc('request_refund', {
+        p_refund_id: refundId,
+        p_payment_id: params.paymentId,
+        p_user_id: params.userId,
+        p_approver_id: approverId,
+        p_amount: amount,
+        p_reason: params.reason,
+        p_reference_id: referenceId,
+      });
+      if (error) throw { statusCode: 400, message: `Refund request failed: ${error.message}` };
+      const refund = data as Refund;
+      await notificationService.sendNotification({
+        userId: approverId,
+        title: 'Refund Approval Requested',
+        message: `A customer requested a ₹${amount.toFixed(2)} refund for ${paymentRow.reference_id}.`,
+        type: 'REFUND_REQUESTED',
+        metadata: { refundId, referenceId, originalPaymentId: params.paymentId },
+      });
+      return { refund };
+    }
     const payment = db.findPaymentById(params.paymentId);
     if (!payment) {
       throw { statusCode: 404, message: 'Original payment record not found' };
@@ -99,6 +144,14 @@ export class RefundService {
   }
 
   public async getRefunds(userId?: string) {
+    if (config.nodeEnv !== 'test') {
+      if (!supabase) throw { statusCode: 503, message: 'Supabase service database is unavailable' };
+      let query = supabase.from('refunds').select('*').order('created_at', { ascending: false });
+      if (userId) query = query.or(`user_id.eq.${userId},approver_user_id.eq.${userId}`);
+      const { data, error } = await query;
+      if (error) throw { statusCode: 503, message: `Could not read refunds: ${error.message}` };
+      return (data ?? []) as Refund[];
+    }
     if (userId) {
       return db.getRefundsByUserId(userId);
     }
@@ -106,6 +159,17 @@ export class RefundService {
   }
 
   public async getRefundInbox(userId: string) {
+    if (config.nodeEnv !== 'test') {
+      if (!supabase) throw { statusCode: 503, message: 'Supabase service database is unavailable' };
+      const { data: refunds, error } = await supabase
+        .from('refunds')
+        .select('*')
+        .eq('approver_user_id', userId)
+        .eq('status', 'PENDING')
+        .order('created_at', { ascending: false });
+      if (error) throw { statusCode: 503, message: `Could not read refund inbox: ${error.message}` };
+      return (refunds ?? []) as Refund[];
+    }
     return db.getPendingRefundsByApproverUserId(userId).map((refund) => {
       const payment = db.findPaymentById(refund.original_payment_id);
       return {
@@ -126,7 +190,32 @@ export class RefundService {
     responseReason?: string
   ): Promise<{ refund: Refund; transaction?: Transaction }> {
     if (config.nodeEnv !== 'test') {
-      throw { statusCode: 501, message: 'Persistent refund processing is not implemented yet' };
+      if (!supabase) throw { statusCode: 503, message: 'Supabase service database is unavailable' };
+      const { data, error } = await supabase.rpc('approve_refund', {
+        p_refund_id: refundId,
+        p_approver_id: approverUserId,
+        p_decision: decision,
+        p_response_reason: responseReason?.trim() ?? null,
+      });
+      if (error) throw { statusCode: 400, message: `Refund processing failed: ${error.message}` };
+      const refund = data as Refund;
+      const { data: txnRows } = await supabase
+        .from('transactions')
+        .select('*')
+        .eq('reference_id', refund.reference_id)
+        .eq('type', 'REFUND')
+        .limit(1);
+      const transaction = txnRows?.[0] as Transaction | undefined;
+      await notificationService.sendNotification({
+        userId: refund.user_id,
+        title: decision === 'APPROVED' ? 'Refund Approved' : 'Refund Request Declined',
+        message: decision === 'APPROVED'
+          ? `Your ₹${refund.amount.toFixed(2)} refund was approved and returned to the original payment source.`
+          : `Your ₹${refund.amount.toFixed(2)} refund request was declined.`,
+        type: 'REFUND_REQUESTED',
+        metadata: { refundId, originalPaymentId: refund.original_payment_id },
+      });
+      return { refund, transaction };
     }
 
     const refund = db.findRefundById(refundId);
@@ -196,6 +285,25 @@ export class RefundService {
   }
 
   public async getRefundById(refundId: string, requestingUserId: string, isAdmin = false) {
+    if (config.nodeEnv !== 'test') {
+      if (!supabase) throw { statusCode: 503, message: 'Supabase service database is unavailable' };
+      const { data: refund, error } = await supabase
+        .from('refunds')
+        .select('*')
+        .eq('refund_id', refundId)
+        .maybeSingle();
+      if (error) throw { statusCode: 503, message: `Could not read refund: ${error.message}` };
+      if (!refund) throw { statusCode: 404, message: 'Refund record not found' };
+      if (!isAdmin && refund.user_id !== requestingUserId && refund.approver_user_id !== requestingUserId) {
+        throw { statusCode: 403, message: 'Unauthorized: You cannot access this refund record' };
+      }
+      const { data: originalPayment } = await supabase
+        .from('payments')
+        .select('*')
+        .eq('payment_id', refund.original_payment_id)
+        .maybeSingle();
+      return { refund: refund as Refund, originalPayment: originalPayment as Payment | null };
+    }
     const refund = db.findRefundById(refundId);
     if (!refund) {
       throw { statusCode: 404, message: 'Refund record not found' };

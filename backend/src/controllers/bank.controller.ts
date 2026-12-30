@@ -6,7 +6,7 @@ import { AuthenticatedRequest } from '../middleware/auth.middleware.js';
 export class BankController {
   public async getBanks(req: AuthenticatedRequest, res: Response, next: NextFunction) {
     try {
-      const banks = bankService.getAllBanks();
+      const banks = await bankService.getAllBanks();
       res.status(200).json({ success: true, data: banks });
     } catch (err) {
       next(err);
@@ -16,7 +16,7 @@ export class BankController {
   public async getUserAccounts(req: AuthenticatedRequest, res: Response, next: NextFunction) {
     try {
       const userId = req.user!.userId;
-      const accounts = bankService.getUserBankAccounts(userId);
+      const accounts = await bankService.getUserBankAccounts(userId);
       res.status(200).json({ success: true, data: accounts });
     } catch (err) {
       next(err);

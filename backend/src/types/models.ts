@@ -95,7 +95,7 @@ export interface SimulatedCreditCard {
   updated_at: string;
 }
 
-export type PaymentMode = 'WALLET' | 'UPI' | 'CARD' | 'NET_BANKING';
+export type PaymentMode = 'WALLET' | 'UPI' | 'CARD' | 'DEBIT_CARD' | 'CREDIT_CARD' | 'NET_BANKING';
 export type PaymentStatus = 'PENDING' | 'SUCCESS' | 'FAILED' | 'REVERSED';
 export type SimulatorOutcome = 'APPROVED' | 'DECLINED' | 'TIMEOUT' | 'BANK_UNAVAILABLE' | 'STUCK_ROLLBACK';
 

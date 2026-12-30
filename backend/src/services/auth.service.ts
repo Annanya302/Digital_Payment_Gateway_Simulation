@@ -1,5 +1,5 @@
 import { v4 as uuidv4 } from 'uuid';
-import { db } from '../config/database.js';
+import { db, supabase } from '../config/database.js';
 import { config } from '../config/env.js';
 import { User, Wallet, SafeUser, BankCode, BankAccount } from '../types/models.js';
 import { hashPassword, comparePassword, hashPin, comparePin } from '../utils/password.js';
@@ -18,65 +18,70 @@ export class AuthService {
     pin: string;
     bankCode?: BankCode;
   }): Promise<{ user: SafeUser; token: string; wallet?: Wallet; bankAccount?: BankAccount }> {
-    if (config.nodeEnv !== 'test') {
-      throw { statusCode: 501, message: 'Persistent customer registration is not implemented yet' };
-    }
-
-    // 1. Check duplicate email
-    const existingEmail = db.findUserByEmail(data.email);
-    if (existingEmail) {
-      throw { statusCode: 409, message: 'Email is already registered' };
-    }
-
-    // 2. Check duplicate mobile
-    const existingMobile = db.findUserByMobile(data.mobile);
-    if (existingMobile) {
-      throw { statusCode: 409, message: 'Mobile number is already registered' };
-    }
-
-    // 3. Hash password and PIN
+    // 1. Hash credentials
     const password_hash = await hashPassword(data.password);
     const pin_hash = await hashPin(data.pin);
-
-    // 4. Create user
     const userId = uuidv4();
-    const newUser: User = {
-      user_id: userId,
-      name: data.name.trim(),
-      email: data.email.toLowerCase().trim(),
-      mobile: data.mobile.trim(),
-      password_hash,
-      pin_hash,
-      role: 'customer',
-      status: 'active',
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-    };
-
-    db.createUser(newUser);
-
-    // 5. Create default customer wallet with ₹0 balance per specification
-    const wallet: Wallet = {
-      wallet_id: uuidv4(),
-      user_id: userId,
-      balance: config.defaultWalletBalance, // Starts with ₹0.00
-      currency: 'INR',
-      daily_limit: config.maxDailyTransactionLimit,
-      status: 'active',
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-    };
-
-    db.createWallet(wallet);
-
-    // 6. Link selected simulated bank account
     const selectedBankCode = data.bankCode || 'SBI';
-    const bankAccount = await bankService.linkBankAccount({
-      userId,
-      bankCode: selectedBankCode,
-      accountType: 'SAVINGS',
-      initialBalance: 0.0, // New bank accounts also start with ₹0.00
-    });
+    let newUser: User;
+    let wallet: Wallet;
+    let bankAccount: BankAccount;
+
+    if (config.nodeEnv !== 'test') {
+      if (!supabase) throw { statusCode: 503, message: 'Supabase service database is unavailable' };
+      const { data: rpcData, error } = await supabase.rpc('register_customer', {
+        p_user_id: userId,
+        p_name: data.name.trim(),
+        p_email: data.email.toLowerCase().trim(),
+        p_mobile: data.mobile.trim(),
+        p_password_hash: password_hash,
+        p_pin_hash: pin_hash,
+        p_bank_code: selectedBankCode,
+      });
+      if (error) {
+        const statusCode = /already registered|already exists/i.test(error.message) ? 409 : 503;
+        throw { statusCode, message: `Persistent registration failed: ${error.message}` };
+      }
+      const result = rpcData as { user: User; wallet: Wallet; bank_account: BankAccount };
+      newUser = result.user;
+      wallet = result.wallet;
+      bankAccount = result.bank_account;
+    } else {
+      const existingEmail = db.findUserByEmail(data.email);
+      if (existingEmail) throw { statusCode: 409, message: 'Email is already registered' };
+      const existingMobile = db.findUserByMobile(data.mobile);
+      if (existingMobile) throw { statusCode: 409, message: 'Mobile number is already registered' };
+      newUser = {
+        user_id: userId,
+        name: data.name.trim(),
+        email: data.email.toLowerCase().trim(),
+        mobile: data.mobile.trim(),
+        password_hash,
+        pin_hash,
+        role: 'customer',
+        status: 'active',
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      };
+      db.createUser(newUser);
+      wallet = {
+        wallet_id: uuidv4(),
+        user_id: userId,
+        balance: 0,
+        currency: 'INR',
+        daily_limit: config.maxDailyTransactionLimit,
+        status: 'active',
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      };
+      db.createWallet(wallet);
+      bankAccount = await bankService.linkBankAccount({
+        userId,
+        bankCode: selectedBankCode,
+        accountType: 'SAVINGS',
+        initialBalance: 0,
+      });
+    }
 
     // 7. Welcome notification
     await notificationService.sendNotification({
@@ -112,7 +117,19 @@ export class AuthService {
     email: string;
     password: string;
   }): Promise<{ user: SafeUser; token: string; wallet?: Wallet; bankAccount?: BankAccount }> {
-    const user = db.findUserByEmail(data.email);
+    let user: User | null;
+    if (config.nodeEnv === 'test') {
+      user = db.findUserByEmail(data.email) ?? null;
+    } else {
+      if (!supabase) throw { statusCode: 503, message: 'Supabase service database is unavailable' };
+      const { data: rows, error } = await supabase
+        .from('users')
+        .select('*')
+        .ilike('email', data.email.toLowerCase().trim())
+        .limit(1);
+      if (error) throw { statusCode: 503, message: `Could not authenticate from Supabase: ${error.message}` };
+      user = (rows?.[0] as User | undefined) ?? null;
+    }
     if (!user) {
       throw { statusCode: 401, message: 'Invalid email or password' };
     }
@@ -135,7 +152,20 @@ export class AuthService {
 
     // Merchant and admin accounts do not have customer wallets or bank accounts.
     const wallet = user.role === 'customer' ? await walletService.getWallet(user.user_id) : undefined;
-    const bankAccount = user.role === 'customer' ? db.getPrimaryBankAccount(user.user_id) : undefined;
+    let bankAccount: BankAccount | undefined;
+    if (user.role === 'customer') {
+      if (config.nodeEnv === 'test') {
+        bankAccount = db.getPrimaryBankAccount(user.user_id);
+      } else if (supabase) {
+        const { data: accounts } = await supabase
+          .from('bank_accounts')
+          .select('*')
+          .eq('user_id', user.user_id)
+          .order('is_primary', { ascending: false })
+          .limit(1);
+        bankAccount = (accounts?.[0] as BankAccount | undefined);
+      }
+    }
     const { password_hash: _, pin_hash: __, ...safeUser } = user;
 
     auditService.log({
@@ -157,13 +187,35 @@ export class AuthService {
     bankAccount?: BankAccount;
     bankAccounts: BankAccount[];
   }> {
-    const user = db.findUserById(userId);
+    let user: User | null;
+    if (config.nodeEnv === 'test') {
+      user = db.findUserById(userId) ?? null;
+    } else if (supabase) {
+      const { data, error } = await supabase.from('users').select('*').eq('user_id', userId).maybeSingle();
+      if (error) throw { statusCode: 503, message: `Could not read profile: ${error.message}` };
+      user = (data as User | null) ?? null;
+    } else {
+      throw { statusCode: 503, message: 'Supabase service database is unavailable' };
+    }
     if (!user) {
       throw { statusCode: 404, message: 'User not found' };
     }
 
     const wallet = user.role === 'customer' ? await walletService.getWallet(userId) : undefined;
-    const bankAccounts = user.role === 'customer' ? db.getBankAccountsByUserId(userId) : [];
+    let bankAccounts: BankAccount[] = [];
+    if (user.role === 'customer') {
+      if (config.nodeEnv === 'test') {
+        bankAccounts = db.getBankAccountsByUserId(userId);
+      } else if (supabase) {
+        const { data, error } = await supabase
+          .from('bank_accounts')
+          .select('*')
+          .eq('user_id', userId)
+          .order('is_primary', { ascending: false });
+        if (error) throw { statusCode: 503, message: `Could not read bank accounts: ${error.message}` };
+        bankAccounts = (data ?? []) as BankAccount[];
+      }
+    }
     const bankAccount = bankAccounts.find((a) => a.is_primary) || bankAccounts[0];
     const { password_hash: _, pin_hash: __, ...safeUser } = user;
 
@@ -171,7 +223,16 @@ export class AuthService {
   }
 
   public async changePin(userId: string, currentPin: string, newPin: string): Promise<boolean> {
-    const user = db.findUserById(userId);
+    let user: User | null;
+    if (config.nodeEnv === 'test') {
+      user = db.findUserById(userId) ?? null;
+    } else if (supabase) {
+      const { data, error } = await supabase.from('users').select('*').eq('user_id', userId).maybeSingle();
+      if (error) throw { statusCode: 503, message: `Could not read user: ${error.message}` };
+      user = (data as User | null) ?? null;
+    } else {
+      throw { statusCode: 503, message: 'Supabase service database is unavailable' };
+    }
     if (!user) {
       throw { statusCode: 404, message: 'User not found' };
     }
@@ -183,6 +244,14 @@ export class AuthService {
 
     user.pin_hash = await hashPin(newPin);
     user.updated_at = new Date().toISOString();
+    if (config.nodeEnv !== 'test') {
+      if (!supabase) throw { statusCode: 503, message: 'Supabase service database is unavailable' };
+      const { error } = await supabase
+        .from('users')
+        .update({ pin_hash: user.pin_hash, updated_at: user.updated_at })
+        .eq('user_id', userId);
+      if (error) throw { statusCode: 503, message: `Could not update PIN: ${error.message}` };
+    }
 
     await notificationService.sendNotification({
       userId,
